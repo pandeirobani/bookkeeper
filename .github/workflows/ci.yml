@@ -77,3 +77,30 @@ jobs:
       - run: npm test
       # CloudFormation のテンプレートに変換できるかを確かめる（AWS には接続しない）
       - run: npm run synth
+
+  # 本番用のイメージ（ルートの Dockerfile）がビルドでき、起動して画面と API を返すかを確かめる
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t bookkeeper:ci .
+      - name: 起動して確かめる
+        run: |
+          docker run -d --name bookkeeper -p 127.0.0.1:8000:8000 bookkeeper:ci
+          # ヘルスチェックが healthy になるまで待つ（最大 60 秒）
+          for i in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' bookkeeper)
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          docker inspect --format '{{.State.Health.Status}}' bookkeeper | grep -qx healthy
+          curl -fsS http://127.0.0.1:8000/api/health
+          curl -fsS http://127.0.0.1:8000/ | grep -q '<div id="root">'
+          curl -fsS http://127.0.0.1:8000/books/1 | grep -q '<div id="root">'
+          curl -fsS http://127.0.0.1:8000/api/books
+          # root ではないユーザーで動いているか
+          test "$(docker exec bookkeeper id -u)" = 10001
+      - name: 失敗したときのログ
+        if: failure()
+        run: docker logs bookkeeper || true

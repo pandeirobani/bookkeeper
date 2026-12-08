@@ -21,6 +21,7 @@ ISBNから書誌情報を取得できる読書管理・書籍費の記録アプ�
 - backend/：FastAPI アプリ
 - frontend/：React アプリ
 - infra/：AWS の構成（CDK）
+- Dockerfile（ルート）：本番用のイメージ（フロントエンドとバックエンドを 1 つにまとめる）。開発用は docker-compose.yml
 
 ## ルール
 - 型ヒントを必ず付ける。TypeScript では any を使わない
