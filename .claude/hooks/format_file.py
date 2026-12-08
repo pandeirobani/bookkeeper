@@ -1,7 +1,7 @@
 """Claude Code の PostToolUse フック：Claude が編集したファイルを、その場で整形する。
 
 - backend/ の .py は `uv run ruff format` で整形する
-- frontend/ の Prettier が扱うファイルは `npx prettier --write` で整形する
+- frontend/ と infra/ の Prettier が扱うファイルは `npx prettier --write` で整形する
 - それ以外のファイルは何もしない
 
 整形に失敗しても編集そのものは止めない（いつも終了コード 0 で終わる）。
@@ -16,7 +16,10 @@ from pathlib import Path
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 BACKEND_DIR = PROJECT_DIR / "backend"
 FRONTEND_DIR = PROJECT_DIR / "frontend"
+INFRA_DIR = PROJECT_DIR / "infra"
 
+# 整形しないフォルダ（依存関係と、cdk synth の出力）
+SKIP_DIRS = ("node_modules", "cdk.out")
 PRETTIER_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".json", ".css", ".html", ".md"}
 
 
@@ -24,10 +27,14 @@ def build_command(file_path: Path) -> tuple[list[str], Path] | None:
     """整形のコマンドと、それを実行するフォルダを返す。整形しないファイルなら None"""
     if file_path.is_relative_to(BACKEND_DIR) and file_path.suffix == ".py":
         return ["uv", "run", "ruff", "format", str(file_path)], BACKEND_DIR
-    if file_path.is_relative_to(FRONTEND_DIR) and file_path.suffix in PRETTIER_SUFFIXES:
-        if file_path.is_relative_to(FRONTEND_DIR / "node_modules"):
+    for node_dir in (FRONTEND_DIR, INFRA_DIR):
+        if not file_path.is_relative_to(node_dir):
+            continue
+        if file_path.suffix not in PRETTIER_SUFFIXES:
             return None
-        return ["npx", "prettier", "--write", str(file_path)], FRONTEND_DIR
+        if any(file_path.is_relative_to(node_dir / d) for d in SKIP_DIRS):
+            return None
+        return ["npx", "prettier", "--write", str(file_path)], node_dir
     return None
 
 

@@ -15,10 +15,12 @@ ISBNから書誌情報を取得できる読書管理・書籍費の記録アプ�
   - 応答の検証：zod（API の応答の形を確かめる。データ取得ライブラリではない）
 - パッケージ管理（フロントエンド）：npm
 - テスト：pytest、Vitest + Testing Library
+- インフラ：AWS CDK（TypeScript）。テストは Vitest、lint と整形は frontend と同じ ESLint と Prettier
 
 ## ディレクトリ構成
 - backend/：FastAPI アプリ
 - frontend/：React アプリ
+- infra/：AWS の構成（CDK）
 
 ## ルール
 - 型ヒントを必ず付ける。TypeScript では any を使わない
@@ -29,7 +31,7 @@ ISBNから書誌情報を取得できる読書管理・書籍費の記録アプ�
 - 変更はすべてブランチを作って PR で入れる（main はルールセットで保護されていて、直接 push できない。CI の成功がマージの条件）
 - コミット前に整形・静的解析を通す
   - backend：`uv run ruff check .` / `uv run ruff format .`
-  - frontend：`npm run lint` / `npm run typecheck` / `npm run format`
+  - frontend と infra：`npm run lint` / `npm run typecheck` / `npm run format`
 - hooks・CI・permissions などの仕組みは docs/harness.md にまとめている。仕組みを変えたら docs/harness.md も更新する
 
 ## データベース
@@ -43,6 +45,7 @@ ISBNから書誌情報を取得できる読書管理・書籍費の記録アプ�
 ## AWS
 - リソースは AWS Organizations のメンバーアカウント bookkeeper-dev の、東京リージョン（ap-northeast-1）にだけ作る。管理アカウントには作らない
 - Claude が AWS を調べる・読むときは、AWS の MCP サーバー（`aws`）を使う。プロファイルは `bookkeeper-dev-readonly`（読み取り専用）
+- リソースはコンソールで手作業では作らず、infra/ の CDK で書く
 - リソースの作成・変更・削除は、人の許可を得てから、`bookkeeper-dev`（管理者）のプロファイルで行う。Claude はこのプロファイルを自分の判断で使わない
 - アクセスキーなどの長期の認証情報は使わない。認証は IAM Identity Center（`aws sso login --sso-session bookkeeper`）で行う
 - 費用がかかる、または無料枠に影響する作業を案内・実行する前に、公式の料金ページで確かめて説明する
