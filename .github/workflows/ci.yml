@@ -1,0 +1,58 @@
+# CI：push と PR のたびに、整形・静的解析・テストを実行する。
+# Claude のコミットは hook でも確かめるが、人が直接したコミットはここで見つける。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# 同じブランチで新しい実行が始まったら、古い実行は止める（無駄な実行を減らす）
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# このワークフローはコードを読むだけなので、書き込みの権限は与えない
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2  # このリポジトリは v10 のような短い版の指定を用意していない
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      # uv.lock どおりに入れる。lock と pyproject.toml がずれていたら失敗させる
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # package-lock.json どおりに入れる
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run format:check
+      # `npm test` は監視モードで終わらないので、1 回だけ実行する `vitest run` を使う
+      - run: npx vitest run
