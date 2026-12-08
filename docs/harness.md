@@ -16,6 +16,8 @@ Claude が編集 → [1. 自動整形] → Claude がコミット → [2. コミ
 | 2. コミット前のチェック | `.claude/hooks/check_before_commit.py` | 強制 | Claude のコミット | 静的解析・整形のエラーのあるコミット |
 | 3. CI | `.github/workflows/ci.yml` | 検出 | すべての PR と main への push | 静的解析・型・整形のエラー、テストの失敗 |
 | 4. ルールセット | GitHub の設定（protect-main） | 強制 | main へのすべての変更 | CI を通らない変更、main への直接の push、履歴の書き換え |
+| 5A. AWS の permissions | `.claude/settings.json` | 強制（すり抜けはありうる） | Claude の AWS CLI・CDK のコマンド | 削除の実行、確認なしの AWS 操作 |
+| 5B. IAM の最小権限 | IAM Identity Center の許可セット | 強制 | Claude が使う AWS のプロファイル | AWS のリソースの作成・変更・削除 |
 
 層の意味：
 
@@ -80,6 +82,36 @@ GitHub のリポジトリの設定（Settings → Rules → Rulesets）で、mai
 - 例外（Bypass list）は付けない。Claude もユーザーの GitHub の認証で push するので、管理者に例外を付けると Claude にも効いてしまうため
 
 このため、小さな修正やドキュメントの変更も、ブランチを作って PR を通す。
+
+## 5. AWS の操作の柵
+
+Claude もこの PC で AWS CLI を実行できる。AWS を壊されないように、2 つの層を重ねている。
+
+### 層B：IAM の最小権限（AWS 側で強制）
+
+IAM Identity Center で、ユーザーに bookkeeper-dev の許可セットを 2 つ割り当てている。
+
+| CLI のプロファイル | 許可セット | 使う人 |
+|---|---|---|
+| `bookkeeper-dev-readonly` | ReadOnlyAccess | Claude（ふだん）、人 |
+| `bookkeeper-dev` | AdministratorAccess | 人。作成・変更（`cdk deploy` など）のときだけ |
+
+- [.claude/settings.json](../.claude/settings.json) の `env` で `AWS_PROFILE=bookkeeper-dev-readonly` にしている。Claude のコマンドは、何も指定しなければ読み取り専用になる
+- ReadOnly のロールで作成を試すと、AWS が `UnauthorizedOperation` で拒否する。コマンドの書き方では回避できない、本当の柵はここ
+- ReadOnlyAccess でも、S3 のファイルの中身などのデータは読める。秘密の情報を置くときは、Claude に読ませてよいかを改めて考える
+- 料金の事故（東京以外・高いリソース）は、別に組織の SCP で防いでいる。SCP はアカウント全体の上限で、権限を与えはしない。実際にできることは、SCP と IAM の両方で許可されたものだけ
+
+### 層A：Claude Code の permissions（実行前に止める・確かめる）
+
+| 区分 | 対象 | 動き |
+|---|---|---|
+| deny | `aws ... delete-*`、`aws ... terminate-*`、`aws s3 rm`、`aws s3 rb`、`cdk destroy` | Claude は実行できない |
+| ask | ほかの `aws ...`、`cdk ...` | 実行の前に、人に許可を求める |
+
+- Bash と PowerShell の両方に同じルールを付けている（片方だけだと、もう片方ですり抜けられる）
+- 判定は deny → ask → allow の順で、先に当たったものが勝つ。`&&` などでつないだコマンドも、1 つずつ判定される。auto モードでも ask と deny は効く
+- 許可を求められたら、`--profile bookkeeper-dev`（Admin）が付いていないかを見る
+- permissions はコマンドの文字列を見るだけなので、`bash -c '...'` や SDK を使うと回避できる。公式のドキュメントにも「安全の境界ではない」とある。だから層B と重ねている
 
 ## 作るときに学んだこと
 

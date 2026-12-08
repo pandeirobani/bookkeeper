@@ -1,5 +1,22 @@
 {
+  "env": {
+    "AWS_PROFILE": "bookkeeper-dev-readonly"
+  },
   "permissions": {
+    "deny": [
+      "Bash(aws * delete-*)",
+      "Bash(aws * terminate-*)",
+      "Bash(aws s3 rm *)",
+      "Bash(aws s3 rb *)",
+      "Bash(cdk destroy*)",
+      "Bash(npx cdk destroy*)",
+      "PowerShell(aws * delete-*)",
+      "PowerShell(aws * terminate-*)",
+      "PowerShell(aws s3 rm *)",
+      "PowerShell(aws s3 rb *)",
+      "PowerShell(cdk destroy*)",
+      "PowerShell(npx cdk destroy*)"
+    ],
     "allow": [
       "mcp__bookkeeper__ping",
       "mcp__bookkeeper__list_tsundoku",
@@ -10,6 +27,12 @@
       "mcp__bookkeeper__get_month_expenses"
     ],
     "ask": [
+      "Bash(aws *)",
+      "Bash(cdk *)",
+      "Bash(npx cdk *)",
+      "PowerShell(aws *)",
+      "PowerShell(cdk *)",
+      "PowerShell(npx cdk *)",
       "mcp__bookkeeper__update_reading_status"
     ]
   },
