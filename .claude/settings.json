@@ -12,5 +12,19 @@
     "ask": [
       "mcp__bookkeeper__update_reading_status"
     ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/hooks/format_file.py\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
   }
 }
