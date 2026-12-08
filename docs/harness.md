@@ -18,6 +18,7 @@ Claude が編集 → [1. 自動整形] → Claude がコミット → [2. コミ
 | 4. ルールセット | GitHub の設定（protect-main） | 強制 | main へのすべての変更 | CI を通らない変更、main への直接の push、履歴の書き換え |
 | 5A. AWS の permissions | `.claude/settings.json` | 強制（すり抜けはありうる） | Claude の AWS CLI・CDK のコマンド | 削除の実行、確認なしの AWS 操作 |
 | 5B. IAM の最小権限 | IAM Identity Center の許可セット | 強制 | Claude が使う AWS のプロファイル | AWS のリソースの作成・変更・削除 |
+| 6. AWS の MCP の設定 | `.mcp.json`、`.claude/settings.json`、Admin の許可セット | 強制 | Claude の AWS MCP のツール | 東京以外での操作、Admin での MCP 経由の操作、確認なしの API 呼び出し |
 
 層の意味：
 
@@ -112,6 +113,66 @@ IAM Identity Center で、ユーザーに bookkeeper-dev の許可セットを 2
 - 判定は deny → ask → allow の順で、先に当たったものが勝つ。`&&` などでつないだコマンドも、1 つずつ判定される。auto モードでも ask と deny は効く
 - 許可を求められたら、`--profile bookkeeper-dev`（Admin）が付いていないかを見る
 - permissions はコマンドの文字列を見るだけなので、`bash -c '...'` や SDK を使うと回避できる。公式のドキュメントにも「安全の境界ではない」とある。だから層B と重ねている
+
+## 6. AWS の MCP サーバー（Agent Toolkit for AWS）
+
+Claude が AWS のドキュメントを調べたり、AWS の状態を読んだりできるように、AWS の MCP サーバーをつないでいる。
+
+```
+Claude Code ─(MCP)→ 手元のプロキシ（mcp-proxy-for-aws）─(SigV4 の署名)→ AWS MCP Server ─→ AWS
+```
+
+公式のプラグイン（`aws-core`）は使わず、[.mcp.json](../.mcp.json) に自分で設定を書いている。プラグインのままでは、次の 2 点が柵と合わないため。
+
+- 接続先とリージョンが us-east-1 になる。組織の SCP で東京以外を拒否しているので、操作が拒否される
+- どのプロファイルを使うかが、設定に書かれていない
+
+自分で書いた設定では、次のようにしている。
+
+- 接続先とリージョンは東京（`aws-mcp.ap-northeast-1.api.aws`、`--region`、`AWS_REGION`）
+- プロファイルは `bookkeeper-dev-readonly` と明示する
+- プロキシの版を固定する（`mcp-proxy-for-aws@2.0.0`）
+- 利用状況の送信を止める（`--disable-telemetry`）
+
+### ツールと permissions
+
+| ツール | AWS 側の印（readOnlyHint） | permissions |
+|---|---|---|
+| `search_documentation`、`read_documentation`、`retrieve_skill`、`list_regions`、`get_regional_availability`、`get_tasks` | 読み取り専用 | allow |
+| `run_script`（AWS の API を呼ぶ Python を、AWS 側の実行環境で動かす） | 書き込みがありうる | ask |
+| `get_presigned_url`（S3 のファイルをやり取りする URL を作る） | 書き込みがありうる | ask |
+
+### IAM の条件キーで、Admin を MCP から使えなくする
+
+AdministratorAccess の許可セットに、次のインラインポリシーを付けている。
+
+```json
+{
+  "Sid": "DenyAllActionsViaMCP",
+  "Effect": "Deny",
+  "Action": "*",
+  "Resource": "*",
+  "Condition": { "Bool": { "aws:ViaAWSMCPService": "true" } }
+}
+```
+
+- `aws:ViaAWSMCPService` は、リクエストが AWS の管理する MCP サーバーを通ってきたときに true になる（AWS MCP Server に限るなら `aws:CalledViaAWSMCP` を使う）
+- 明示的な Deny は、どの Allow よりも強い。万一 MCP の設定が Admin のプロファイルに書き換えられても、MCP からは何もできない
+- 人がコンソールや CLI から Admin を使うときは MCP を通らないので、影響しない
+- readonly のロールには付けていない。MCP から読み取りはできるようにするため
+
+### 確かめたこと
+
+- `search_documentation` は、確認なしで動いた
+- `run_script` で `GetCallerIdentity` と `DescribeVpcs` を実行すると、許可を求められ、ReadOnly のロールで読めた
+- `run_script` で `CreateSecurityGroup`（`DryRun`）を実行すると、AWS が `UnauthorizedOperation` で拒否した
+
+### SSO のログインが切れたとき
+
+SSO のログインは一定の時間で切れる。切れると MCP サーバーは「Connection closed」とだけ表示し、ツールの一覧を取れなくなる。原因がわかりにくいので注意する。
+
+1. `aws sso login --sso-session bookkeeper` でログインし直す
+2. Claude Code の `/mcp` で `aws` を再接続する
 
 ## 作るときに学んだこと
 

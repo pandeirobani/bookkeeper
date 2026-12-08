@@ -15,6 +15,24 @@
         "app.mcp_server"
       ],
       "env": {}
+    },
+    "aws": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-proxy-for-aws@2.0.0",
+        "https://aws-mcp.ap-northeast-1.api.aws/mcp",
+        "--profile",
+        "bookkeeper-dev-readonly",
+        "--region",
+        "ap-northeast-1",
+        "--metadata",
+        "AWS_REGION=ap-northeast-1",
+        "--disable-telemetry"
+      ],
+      "env": {
+        "AWS_REGION": "ap-northeast-1"
+      }
     }
   }
 }
