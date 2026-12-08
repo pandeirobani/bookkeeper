@@ -10,12 +10,14 @@
       "Bash(aws s3 rb *)",
       "Bash(cdk destroy*)",
       "Bash(npx cdk destroy*)",
+      "Bash(npm run cdk *destroy*)",
       "PowerShell(aws * delete-*)",
       "PowerShell(aws * terminate-*)",
       "PowerShell(aws s3 rm *)",
       "PowerShell(aws s3 rb *)",
       "PowerShell(cdk destroy*)",
-      "PowerShell(npx cdk destroy*)"
+      "PowerShell(npx cdk destroy*)",
+      "PowerShell(npm run cdk *destroy*)"
     ],
     "allow": [
       "mcp__bookkeeper__ping",
@@ -36,9 +38,11 @@
       "Bash(aws *)",
       "Bash(cdk *)",
       "Bash(npx cdk *)",
+      "Bash(npm run cdk *)",
       "PowerShell(aws *)",
       "PowerShell(cdk *)",
       "PowerShell(npx cdk *)",
+      "PowerShell(npm run cdk *)",
       "mcp__aws__aws___run_script",
       "mcp__aws__aws___get_presigned_url",
       "mcp__bookkeeper__update_reading_status"

@@ -19,6 +19,7 @@ Claude が編集 → [1. 自動整形] → Claude がコミット → [2. コミ
 | 5A. AWS の permissions | `.claude/settings.json` | 強制（すり抜けはありうる） | Claude の AWS CLI・CDK のコマンド | 削除の実行、確認なしの AWS 操作 |
 | 5B. IAM の最小権限 | IAM Identity Center の許可セット | 強制 | Claude が使う AWS のプロファイル | AWS のリソースの作成・変更・削除 |
 | 6. AWS の MCP の設定 | `.mcp.json`、`.claude/settings.json`、Admin の許可セット | 強制 | Claude の AWS MCP のツール | 東京以外での操作、Admin での MCP 経由の操作、確認なしの API 呼び出し |
+| 7. IaC（CDK） | `infra/` | 検出（CI）・強制（permissions） | AWS のリソースの構成 | 手作業による記録のない変更、消し忘れ、確認なしのデプロイ |
 
 層の意味：
 
@@ -33,7 +34,7 @@ Claude が編集 → [1. 自動整形] → Claude がコミット → [2. コミ
 
 Claude がファイルを編集・作成した**直後**に、Claude Code がフックを実行する（[.claude/settings.json](../.claude/settings.json) の `PostToolUse`）。
 
-- `backend/` の `.py` は `ruff format`、`frontend/` の Prettier が扱うファイルは `prettier --write` で整形する
+- `backend/` の `.py` は `ruff format`、`frontend/` と `infra/` の Prettier が扱うファイルは `prettier --write` で整形する
 - 整形に失敗しても、編集は止めない（いつも終了コード 0）
 
 フックは AI ではなく Claude Code 自身が実行する。そのため、Claude が整形を忘れることがない。
@@ -45,7 +46,7 @@ Claude が Bash か PowerShell のコマンドを実行する**直前**に、Cla
 - コマンドに `git commit` が含まれるときだけ動く
 - 変更のあるフォルダのチェックだけを実行する
   - backend：`ruff check`、`ruff format --check`
-  - frontend：`npm run lint`、`npm run typecheck`、`npm run format:check`
+  - frontend と infra：`npm run lint`、`npm run typecheck`、`npm run format:check`
 - 失敗したら終了コード 2 で終わり、コミットを止める。標準エラーの内容は Claude に渡るので、Claude が直してやり直せる
 - テストは時間がかかるので、ここでは実行せず CI に任せる
 
@@ -61,10 +62,11 @@ Claude が Bash か PowerShell のコマンドを実行する**直前**に、Cla
 
 ## 3. CI（GitHub Actions）
 
-PR を作る・更新するときと、main に push されたときに、GitHub のサーバーで実行する。backend と frontend を並行して実行する。
+PR を作る・更新するときと、main に push されたときに、GitHub のサーバーで実行する。backend、frontend、infra を並行して実行する。
 
 - backend：`uv sync --locked`、`ruff check`、`ruff format --check`、`pytest`
 - frontend：`npm ci`、`lint`、`typecheck`、`format:check`、`vitest run`
+- infra：`npm ci`、`lint`、`typecheck`、`format:check`、`vitest run`、`cdk synth`
 
 設定の判断：
 
@@ -78,7 +80,7 @@ PR を作る・更新するときと、main に push されたときに、GitHub
 GitHub のリポジトリの設定（Settings → Rules → Rulesets）で、main に `protect-main` を付けている。
 
 - PR を通さない変更を禁止する（承認は 0 件。1 人で開発していて、自分の PR は自分で承認できないため）
-- CI の `backend` と `frontend` が成功しないとマージできない
+- CI の `backend`、`frontend`、`infra` が成功しないとマージできない
 - main の削除と force push を禁止する
 - 例外（Bypass list）は付けない。Claude もユーザーの GitHub の認証で push するので、管理者に例外を付けると Claude にも効いてしまうため
 
@@ -174,11 +176,40 @@ SSO のログインは一定の時間で切れる。切れると MCP サーバ�
 1. `aws sso login --sso-session bookkeeper` でログインし直す
 2. Claude Code の `/mcp` で `aws` を再接続する
 
+## 7. IaC（CDK）
+
+AWS のリソースは、コンソールで手作業では作らず、[infra/](../infra/) の CDK（TypeScript）で書く。CDK のコードは CloudFormation のテンプレートに変換され（`cdk synth`）、CloudFormation が AWS に反映する（`cdk deploy`）。
+
+- 構成がコードとして Git に残り、PR でレビューでき、CI でチェックできる
+- 検証が終わったら `cdk destroy` でまとめて消せる。消し忘れによる料金を防ぐ
+- スタックのリージョンは東京に固定している（`infra/bin/bookkeeper.ts`）
+- CDK のバージョン情報（`versionReporting`）と CLI の利用状況（`cli-telemetry`）の送信は止めている
+
+### ハーネスとの関係
+
+| 部品 | infra/ での動き |
+|---|---|
+| 自動整形の hook | `.ts` などを Prettier で整形する（`node_modules` と `cdk.out` は除く） |
+| コミット前のチェック | `lint`、`typecheck`、`format:check` |
+| CI（`infra` ジョブ） | 上に加えて、テスト（Vitest）と `cdk synth`。`cdk synth` は AWS に接続しない |
+| permissions | `cdk`、`npx cdk`、`npm run cdk` を ask、その `destroy` を deny |
+
+`npm run cdk` は、package.json の `"cdk": "cdk"` を通して CDK を動かせる。`npx cdk` だけを ask にしていたら、`npm run cdk -- deploy` で ask を通らずにデプロイできてしまう。同じことをする別の入口がないかを、柵を作るたびに確かめる。
+
+### cdk bootstrap
+
+`cdk bootstrap` は、CDK がデプロイに使う置き場（S3 バケット、ECR リポジトリ、IAM ロール、SSM パラメータ）を、アカウントとリージョンごとに 1 回だけ作る。`CDKToolkit` というスタックにまとまる。bookkeeper-dev の東京で、人が Admin のプロファイルで実行した。
+
+- S3 バケットの暗号化は AWS 管理キー（鍵の料金なし）。`--bootstrap-customer-key` を付けると月 1 ドルの鍵ができるので付けない
+- S3 の公開ブロックは有効。ほかのアカウントは信頼しない
+- CloudFormation が使うロール（`CloudFormationExecutionRole`）には、既定で AdministratorAccess が付く。「CDK でデプロイできる人は、実質的に何でも作れる」ということ。権限は `--cloudformation-execution-policies` で絞れる。いまは既定のままにして、`cdk deploy` を ask で必ず人が確かめ、SCP で場所と大きさを縛っている
+
 ## 作るときに学んだこと
 
 - **PreToolUse はコマンドの実行前に動く。** 「エラーのあるファイルを作る」と「コミットする」を 1 つのコマンドにしてテストしたら、フックの時点ではファイルがなく、コミットが通った。フックは正しく、テストの手順が誤っていた。フックがいつ・何を見ているかを正確に押さえる必要がある
 - **Windows では文字コードに気をつける。** Claude Code はフックに UTF-8 の JSON を渡すが、Windows の Python の既定は cp932。日本語が文字化けしたので、フックでは標準入力と標準エラーを UTF-8 で読み書きする
 - **Windows では `npm` と `npx` が `.cmd` なので、** `subprocess.run` ではシェル経由で実行する
+- **.gitignore の巻き込みに気をつける。** ルートの `.gitignore` にある Python 用の `lib/` が、CDK の `infra/lib/` まで除外していた。気づかずに push すると、手元では動くのに CI では「ファイルがない」と落ちる。`git status` で、コミットに入るはずのファイルが入っているかを確かめる
 - **アクションの版を確かめる。** `astral-sh/setup-uv` は `v10` のような短い版の指定を用意していないので、`v10.4.2` のように細かく指定している
 
 ## 限界
