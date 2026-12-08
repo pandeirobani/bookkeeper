@@ -1,3 +1,5 @@
+import os
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI
@@ -6,6 +8,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.errors import http_exception_handler, request_validation_error_handler
+from app.frontend import add_frontend_routes
 from app.routers import (
     books,
     expenses,
@@ -35,3 +38,9 @@ class HealthResponse(BaseModel):
 def health() -> HealthResponse:
     """フロントエンドとの疎通確認用"""
     return HealthResponse(status="ok")
+
+
+# 本番用のイメージでは、ビルドしたフロントエンドもここから返す（app/frontend.py）。
+# どのパスにも当たるルートなので、API のルートより後に足す
+if static_dir := os.environ.get("STATIC_DIR"):
+    add_frontend_routes(app, Path(static_dir))
