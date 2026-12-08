@@ -24,7 +24,13 @@
       "mcp__bookkeeper__get_book_detail",
       "mcp__bookkeeper__list_yearly_expenses",
       "mcp__bookkeeper__get_year_expenses",
-      "mcp__bookkeeper__get_month_expenses"
+      "mcp__bookkeeper__get_month_expenses",
+      "mcp__aws__aws___search_documentation",
+      "mcp__aws__aws___read_documentation",
+      "mcp__aws__aws___retrieve_skill",
+      "mcp__aws__aws___list_regions",
+      "mcp__aws__aws___get_regional_availability",
+      "mcp__aws__aws___get_tasks"
     ],
     "ask": [
       "Bash(aws *)",
@@ -33,6 +39,8 @@
       "PowerShell(aws *)",
       "PowerShell(cdk *)",
       "PowerShell(npx cdk *)",
+      "mcp__aws__aws___run_script",
+      "mcp__aws__aws___get_presigned_url",
       "mcp__bookkeeper__update_reading_status"
     ]
   },
