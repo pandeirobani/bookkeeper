@@ -1,0 +1,4 @@
+node_modules
+# cdk synth の出力（CloudFormation のテンプレート）
+cdk.out
+.cdk.staging

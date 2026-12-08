@@ -1,9 +1,9 @@
 """Claude Code の PreToolUse フック：Claude の git commit の前に、整形と静的解析を通す。
 
 - Bash か PowerShell のコマンドに `git commit` が含まれるときだけ動く
-- 変更のあるフォルダ（backend/ か frontend/）のチェックだけを実行する
+- 変更のあるフォルダ（backend/、frontend/、infra/）のチェックだけを実行する
   - backend：`uv run ruff check .` / `uv run ruff format --check .`
-  - frontend：`npm run lint` / `npm run typecheck` / `npm run format:check`
+  - frontend と infra：`npm run lint` / `npm run typecheck` / `npm run format:check`
 - どれかが失敗したら、終了コード 2 で終わってコミットを止める。
   標準エラーに出した内容は Claude に伝わり、Claude が直してからやり直せる
 
@@ -29,6 +29,11 @@ CHECKS: dict[str, list[list[str]]] = {
         ["uv", "run", "ruff", "format", "--check", "."],
     ],
     "frontend": [
+        ["npm", "run", "lint"],
+        ["npm", "run", "typecheck"],
+        ["npm", "run", "format:check"],
+    ],
+    "infra": [
         ["npm", "run", "lint"],
         ["npm", "run", "typecheck"],
         ["npm", "run", "format:check"],

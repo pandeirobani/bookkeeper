@@ -56,3 +56,24 @@ jobs:
       - run: npm run format:check
       # `npm test` は監視モードで終わらないので、1 回だけ実行する `vitest run` を使う
       - run: npx vitest run
+
+  infra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run format:check
+      - run: npm test
+      # CloudFormation のテンプレートに変換できるかを確かめる（AWS には接続しない）
+      - run: npm run synth
