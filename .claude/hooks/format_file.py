@@ -32,6 +32,10 @@ def build_command(file_path: Path) -> tuple[list[str], Path] | None:
 
 
 def main() -> int:
+    # Windows の既定の文字コード（cp932）ではなく UTF-8 で Claude Code に渡す
+    sys.stderr.reconfigure(encoding="utf-8")
+    # Claude Code は UTF-8 の JSON を渡すが、Windows の既定は cp932 なので UTF-8 で読む
+    sys.stdin.reconfigure(encoding="utf-8")
     event = json.load(sys.stdin)
     raw_path = event.get("tool_input", {}).get("file_path")
     if not raw_path:
