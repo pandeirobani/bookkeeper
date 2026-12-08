@@ -1,0 +1,32 @@
+# 本番用のイメージ（ルートの Dockerfile）に送らないもの。
+# 秘密の情報や手元のデータをイメージに入れないこと、ビルドを速くすることが目的
+
+# Git・エディタ・Claude Code の設定
+.git
+.github
+.claude
+.vscode
+
+# 依存関係とビルドの出力（イメージの中で作り直す）
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+
+# 手元の DB とバックアップ（本番のデータは /data のボリュームに置く）
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+backend/backups
+
+# イメージに要らないもの
+infra
+docs
+backend/tests
+**/*.test.ts
+**/*.test.tsx
+**/.env
+**/.env.*

@@ -129,3 +129,31 @@ export DATABASE_URL=sqlite:////home/me/bookkeeper/bookkeeper.db
 # Windows（PowerShell）
 $env:DATABASE_URL = "sqlite:///C:/Users/me/bookkeeper/bookkeeper.db"
 ```
+
+## 本番用のイメージ
+
+AWS などで動かすための本番用のイメージは、リポジトリのルートの `Dockerfile` で作る。開発用（`docker-compose.yml`、`backend/Dockerfile`、`frontend/Dockerfile`）とは別のもの。
+
+| | 開発用 | 本番用 |
+|---|---|---|
+| 画面を返すもの | Vite の開発サーバー（Node.js） | FastAPI がビルドした静的ファイルを返す（`backend/app/frontend.py`） |
+| コンテナの数 | 2 つ（backend・frontend） | 1 つ |
+| ソースの変更の反映 | すぐ反映する（`--reload`、マウント） | しない（作り直す） |
+| DB の場所 | `backend/bookkeeper.db` | コンテナの `/data/bookkeeper.db`（ボリュームをつなぐ） |
+
+```sh
+docker build -t bookkeeper .
+docker run --rm -p 127.0.0.1:8000:8000 -v bookkeeper-data:/data bookkeeper
+```
+
+http://localhost:8000 を開く。`-v bookkeeper-data:/data` を付けると、コンテナを作り直してもデータが残る（Docker のボリューム `bookkeeper-data` に保存される。手元の `backend/bookkeeper.db` とは別）。
+
+イメージの作り：
+
+- ステージを 3 つに分ける（マルチステージビルド）。フロントエンドのビルド（Node.js）、バックエンドの依存関係（uv）、実行用（Python）。最終的なイメージには実行用だけが残り、Node.js・uv・フロントエンドのソースは入らない
+- バックエンドの開発用の依存関係（pytest・ruff など）は入れない
+- root ではない専用のユーザー（uid 10001）で動かす
+- 環境変数 `STATIC_DIR` があるときだけ、バックエンドが静的ファイルを返す。`/api/` で始まる URL は API、それ以外はファイルか index.html を返す（`/books/1` などは React Router がブラウザの中で扱う）
+- 起動時に `alembic upgrade head` でテーブルを最新にする。SQLite は同時に書き込めるのが 1 つだけなので、uvicorn のワーカーは 1 つ
+- `/api/health` でヘルスチェックをする
+- `.dockerignore` で、`.git`・`.claude`・手元の DB・バックアップ・`.env` などをイメージに送らない

@@ -62,11 +62,12 @@ Claude が Bash か PowerShell のコマンドを実行する**直前**に、Cla
 
 ## 3. CI（GitHub Actions）
 
-PR を作る・更新するときと、main に push されたときに、GitHub のサーバーで実行する。backend、frontend、infra を並行して実行する。
+PR を作る・更新するときと、main に push されたときに、GitHub のサーバーで実行する。backend、frontend、infra、docker を並行して実行する。
 
 - backend：`uv sync --locked`、`ruff check`、`ruff format --check`、`pytest`
 - frontend：`npm ci`、`lint`、`typecheck`、`format:check`、`vitest run`
 - infra：`npm ci`、`lint`、`typecheck`、`format:check`、`vitest run`、`cdk synth`
+- docker：本番用のイメージをビルドして起動し、ヘルスチェック、画面と API の応答、root ではないユーザーで動いていることを確かめる
 
 設定の判断：
 
@@ -80,7 +81,7 @@ PR を作る・更新するときと、main に push されたときに、GitHub
 GitHub のリポジトリの設定（Settings → Rules → Rulesets）で、main に `protect-main` を付けている。
 
 - PR を通さない変更を禁止する（承認は 0 件。1 人で開発していて、自分の PR は自分で承認できないため）
-- CI の `backend`、`frontend`、`infra` が成功しないとマージできない
+- CI の `backend`、`frontend`、`infra`、`docker` が成功しないとマージできない
 - main の削除と force push を禁止する
 - 例外（Bypass list）は付けない。Claude もユーザーの GitHub の認証で push するので、管理者に例外を付けると Claude にも効いてしまうため
 
