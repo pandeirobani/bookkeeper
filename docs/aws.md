@@ -87,4 +87,19 @@ npx cdk destroy --profile bookkeeper-dev
 - bootstrap の ECR リポジトリに置いたイメージ（`aws ecr batch-delete-image`）
 - VPC の既定のセキュリティグループを空にする Lambda のロググループ（`/aws/lambda/BookkeeperStack-CustomVpcRestrictDefaultSG...`、`aws logs delete-log-group`）
 
-消したあと、EC2・パブリック IPv4・EBS・VPC が残っていないかを確かめる。
+消したあと、残り物がないかを確かめる。
+
+```powershell
+cd infra
+npm run check:leftovers
+```
+
+`infra/scripts/check-leftovers.ts` が、読み取り専用のプロファイルで次のものを探す。見つかったら一覧を出して終了コード 1、なければ 0 で終わる。
+
+- `BookkeeperStack` のスタック、EC2、パブリック IPv4（Elastic IP を含む）、NAT ゲートウェイ
+- EBS ボリューム、EBS スナップショット、既定でない VPC
+- bootstrap の ECR リポジトリのイメージ、`BookkeeperStack` の Lambda 関数とロググループ
+
+bootstrap のもの（`CDKToolkit` スタック、S3 バケット、ECR のリポジトリ）と、最初からある既定の VPC は、残っていてよいものとして数えない。
+
+スクリプトで見つけられないものもある。翌日以降に、管理アカウントの「コストと使用状況」でサービスごとの料金が 0 になっているかも確かめる。

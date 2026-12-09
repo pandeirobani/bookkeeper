@@ -209,6 +209,10 @@ AWS のリソースは、コンソールで手作業では作らず、[infra/](.
 
 構成と手順は [aws.md](aws.md) を参照。
 
+### 残り物の確認スクリプト
+
+`npm run check:leftovers`（`infra/scripts/check-leftovers.ts`）は、中で AWS CLI を呼ぶ。コマンドの文字列は `npm run ...` なので、permissions の `aws *` の ask には当たらない。それでも安全なのは、スクリプトの中でプロファイルを `bookkeeper-dev-readonly` に固定していて、書き込みは IAM が拒否するから。permissions だけに頼らず、IAM で守る例になっている。
+
 ### cdk bootstrap
 
 `cdk bootstrap` は、CDK がデプロイに使う置き場（S3 バケット、ECR リポジトリ、IAM ロール、SSM パラメータ）を、アカウントとリージョンごとに 1 回だけ作る。`CDKToolkit` というスタックにまとまる。bookkeeper-dev の東京で、人が Admin のプロファイルで実行した。
