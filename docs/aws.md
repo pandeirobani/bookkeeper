@@ -102,10 +102,16 @@ IAM やセキュリティグループを広げる変更があると、CDK が `D
 
 ### 開く
 
-`cdk deploy` の最後に出る `PortForwardCommand` を実行し、ターミナルを開いたまま http://localhost:8000 を開いて、ログインする。手元の 8000 番を使うので、開発用の BookKeeper は止めておく。
+`cdk deploy` は EC2 を作った時点で終わるが、中ではその後も 1 分半ほど、Docker のインストール、イメージの取得、コンテナの起動が続く。少し待ってから、`cdk deploy` の最後に出る `PortForwardCommand` を実行し、ターミナルを開いたまま http://localhost:8000 を開いて、ログインする。手元の 8000 番を使うので、開発用の BookKeeper は止めておく。
 
 ```powershell
 aws ssm start-session --target <InstanceId> --document-name AWS-StartPortForwardingSession --parameters portNumber=8000,localPortNumber=8000 --profile bookkeeper-dev
+```
+
+うまく開けないとき（`Connection to destination port failed` など）は、EC2 の起動ログを読み取り専用で確かめる。`ParameterNotFound` ならログインの設定のパラメータが足りない。ユーザーデータは最初の起動で 1 回だけ実行されるので、パラメータを作ったら EC2 を作り直す（destroy と deploy）。
+
+```powershell
+aws ec2 get-console-output --instance-id <InstanceId> --latest --profile bookkeeper-dev-readonly --query Output --output text
 ```
 
 ### 消す
