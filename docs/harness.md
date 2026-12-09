@@ -67,7 +67,7 @@ PR を作る・更新するときと、main に push されたときに、GitHub
 - backend：`uv sync --locked`、`ruff check`、`ruff format --check`、`pytest`
 - frontend：`npm ci`、`lint`、`typecheck`、`format:check`、`vitest run`
 - infra：`npm ci`、`lint`、`typecheck`、`format:check`、`vitest run`、`cdk synth`
-- docker：本番用のイメージをビルドして起動し、ヘルスチェック、画面と API の応答、root ではないユーザーで動いていることを確かめる
+- docker：本番用のイメージをビルドして起動し、ヘルスチェック、画面と API の応答、root ではないユーザーで動いていることを確かめる。ログインについては、設定がなければ起動しないこと、ログインしていなければ 401、CSRF 対策のヘッダーがなければ 403、ログインすれば API を使えることを確かめる。確認用のパスワードと鍵は、CI の中でその場限りに作る（[auth.md](auth.md)）
 
 設定の判断：
 

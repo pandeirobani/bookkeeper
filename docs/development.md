@@ -143,8 +143,10 @@ AWS などで動かすための本番用のイメージは、リポジトリの�
 
 ```sh
 docker build -t bookkeeper .
-docker run --rm -p 127.0.0.1:8000:8000 -v bookkeeper-data:/data bookkeeper
+docker run --rm -p 127.0.0.1:8000:8000 -v bookkeeper-data:/data -e AUTH_REQUIRED=false bookkeeper
 ```
+
+本番用のイメージは、ログインの設定がなければ起動しない（[auth.md](auth.md)）。手元で画面を確かめるだけなら、上のように `-e AUTH_REQUIRED=false` でログインなしにする。ログインも確かめるときは、`AUTH_USERNAME`・`AUTH_PASSWORD_HASH`・`SESSION_SECRET`・`COOKIE_SECURE=false`（http で開くため）を書いたファイルを `--env-file` で渡す。このファイルはリポジトリに入れない。
 
 http://localhost:8000 を開く。`-v bookkeeper-data:/data` を付けると、コンテナを作り直してもデータが残る（Docker のボリューム `bookkeeper-data` に保存される。手元の `backend/bookkeeper.db` とは別）。
 
@@ -156,4 +158,5 @@ http://localhost:8000 を開く。`-v bookkeeper-data:/data` を付けると、�
 - 環境変数 `STATIC_DIR` があるときだけ、バックエンドが静的ファイルを返す。`/api/` で始まる URL は API、それ以外はファイルか index.html を返す（`/books/1` などは React Router がブラウザの中で扱う）
 - 起動時に `alembic upgrade head` でテーブルを最新にする。SQLite は同時に書き込めるのが 1 つだけなので、uvicorn のワーカーは 1 つ
 - `/api/health` でヘルスチェックをする
+- `AUTH_REQUIRED=true` にしてあり、ログインの設定がなければ起動しない
 - `.dockerignore` で、`.git`・`.claude`・手元の DB・バックアップ・`.env` などをイメージに送らない
