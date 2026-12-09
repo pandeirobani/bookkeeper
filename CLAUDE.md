@@ -47,6 +47,7 @@ ISBNから書誌情報を取得できる読書管理・書籍費の記録アプ�
 - リソースは AWS Organizations のメンバーアカウント bookkeeper-dev の、東京リージョン（ap-northeast-1）にだけ作る。管理アカウントには作らない
 - Claude が AWS を調べる・読むときは、AWS の MCP サーバー（`aws`）を使う。プロファイルは `bookkeeper-dev-readonly`（読み取り専用）
 - リソースはコンソールで手作業では作らず、infra/ の CDK で書く
+- 構成・料金・作る／消す手順は docs/aws.md にまとめている。`cdk destroy` で消えないもの（ECR のイメージ、Lambda のロググループ）も消す
 - リソースの作成・変更・削除は、人の許可を得てから、`bookkeeper-dev`（管理者）のプロファイルで行う。Claude はこのプロファイルを自分の判断で使わない
 - アクセスキーなどの長期の認証情報は使わない。認証は IAM Identity Center（`aws sso login --sso-session bookkeeper`）で行う
 - 費用がかかる、または無料枠に影響する作業を案内・実行する前に、公式の料金ページで確かめて説明する
