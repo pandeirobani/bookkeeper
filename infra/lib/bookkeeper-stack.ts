@@ -1,7 +1,11 @@
 import * as path from "node:path";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
+import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as route53 from "aws-cdk-lib/aws-route53";
+import * as ssm from "aws-cdk-lib/aws-ssm";
 import * as cdk from "aws-cdk-lib/core";
 import type { Construct } from "constructs";
 
@@ -14,8 +18,21 @@ export const ALLOWED_INSTANCE_TYPES = ["t4g.nano", "t4g.micro", "t4g.small"];
 /** コンテナを動かす EC2 の種類。nano（メモリ 0.5GB）では Docker と Python に足りない恐れがある */
 const INSTANCE_TYPE = "t4g.micro";
 
-/** コンテナのポート。EC2 の中の 127.0.0.1 にだけ出し、SSM のポートフォワーディングで開く */
+/** コンテナのポート。EC2 の中の 127.0.0.1 にだけ出し、nginx が HTTPS で受けて転送する */
 const APP_PORT = 8000;
+
+/**
+ * CloudFront がオリジンにつなぐときのアドレスの一覧（AWS 管理のプレフィックスリスト
+ * com.amazonaws.global.cloudfront.origin-facing の ap-northeast-1 での ID）。
+ * セキュリティグループのルール 55 個分として数えられる
+ */
+export const CLOUDFRONT_PREFIX_LIST_ID = "pl-58a04531";
+
+/** CloudFront がオリジンへのリクエストに付ける秘密のヘッダー（backend/app/origin.py） */
+export const ORIGIN_VERIFY_HEADER = "X-Origin-Verify";
+
+/** 秘密のヘッダーの値を置く SSM パラメータ（String。CloudFront の設定で読むため SecureString にできない） */
+export const ORIGIN_VERIFY_PARAMETER = "/bookkeeper/origin/verify-secret";
 
 /**
  * ログインの設定を置く SSM パラメータストアの場所（backend/app/auth.py、docs/auth.md）。
@@ -24,77 +41,143 @@ const APP_PORT = 8000;
  */
 export const AUTH_PARAMETER_PREFIX = "/bookkeeper/auth";
 
-/** パラメータの名前と、コンテナに渡す環境変数の名前 */
-export const AUTH_PARAMETERS = [
+/** 起動時に読むパラメータの名前と、コンテナに渡す環境変数の名前 */
+export const APP_PARAMETERS = [
   { name: `${AUTH_PARAMETER_PREFIX}/username`, env: "AUTH_USERNAME" },
   { name: `${AUTH_PARAMETER_PREFIX}/password-hash`, env: "AUTH_PASSWORD_HASH" },
   { name: `${AUTH_PARAMETER_PREFIX}/session-secret`, env: "SESSION_SECRET" },
+  { name: ORIGIN_VERIFY_PARAMETER, env: "ORIGIN_VERIFY_SECRET" },
 ] as const;
 
 /** EC2 の中で、コンテナに渡す設定を一時的に置くファイル（/run はメモリ上で、再起動すると消える） */
-const AUTH_ENV_DIR = "/run/bookkeeper";
-const AUTH_ENV_FILE = `${AUTH_ENV_DIR}/auth.env`;
+const APP_ENV_DIR = "/run/bookkeeper";
+const APP_ENV_FILE = `${APP_ENV_DIR}/app.env`;
+
+/** Let's Encrypt の証明書を取る certbot を入れる場所 */
+const CERTBOT = "/opt/certbot/bin/certbot";
+
+export interface SiteConfig {
+  /** 買ったドメイン（Route 53 のホストゾーンの名前）。例：example.com */
+  readonly zoneName: string;
+  /** そのホストゾーンの ID（Z で始まる） */
+  readonly hostedZoneId: string;
+}
 
 export interface BookkeeperStackProps extends cdk.StackProps {
+  readonly site: SiteConfig;
   /** テストでイメージのビルドの元を差し替えるため（既定はリポジトリのルート） */
   readonly imageDirectory?: string;
 }
 
 /**
- * BookKeeper を EC2 で動かすスタック（フェーズ3：公開しない検証用）。
+ * BookKeeper を EC2 で動かし、CloudFront で HTTPS にして公開するスタック。
+ *
+ * 利用者 ─HTTPS→ CloudFront（*.cloudfront.net）─HTTPS＋秘密のヘッダー→ EC2 の nginx → コンテナ
  *
  * - VPC はパブリックサブネットだけ（1 つの AZ）。NAT ゲートウェイは使わない（料金が高い）。
- *   EC2 はパブリック IPv4 で外（ECR・SSM・openBD）に出る
- * - セキュリティグループの受信ルールはなし。外からは一切つながらない。
- *   人は SSM のポートフォワーディングで接続する
- * - イメージは cdk deploy のときに ARM 用にビルドし、bootstrap の ECR に置く
- * - ログインの設定は、起動時に SSM パラメータストアから読んでコンテナに渡す
+ *   EC2 はパブリック IPv4 で外（ECR・SSM・openBD・Let's Encrypt）に出る
+ * - セキュリティグループは、CloudFront のアドレスからの 443 番だけを受け付ける
+ * - EC2 は origin.<ドメイン> の名前で、Let's Encrypt の証明書を持つ（CloudFront は
+ *   オリジンに、信頼できる認証局の証明書を求める）。所有の証明は Route 53 の DNS で行う
+ * - 他人の CloudFront も同じアドレスから来るので、秘密のヘッダーをアプリで確かめる
+ * - ログインの設定と秘密のヘッダーの値は、起動時に SSM パラメータストアから読む
  */
 export class BookkeeperStack extends cdk.Stack {
-  constructor(scope: Construct, id: string, props?: BookkeeperStackProps) {
+  constructor(scope: Construct, id: string, props: BookkeeperStackProps) {
     super(scope, id, props);
+
+    const originDomainName = `origin.${props.site.zoneName}`;
 
     const vpc = new ec2.Vpc(this, "Vpc", {
       // AZ を明示する。省くと、cdk synth のたびに AZ の一覧を AWS に問い合わせることになる
-      availabilityZones: [`${props?.env?.region ?? "ap-northeast-1"}a`],
+      availabilityZones: [`${props.env?.region ?? "ap-northeast-1"}a`],
       natGateways: 0,
       subnetConfiguration: [{ name: "Public", subnetType: ec2.SubnetType.PUBLIC }],
     });
 
     const securityGroup = new ec2.SecurityGroup(this, "AppSecurityGroup", {
       vpc,
-      description: "BookKeeper: no inbound rules (access via SSM only)",
-      // 外への通信（ECR からのイメージの取得、SSM、openBD）は許可する
+      description: "BookKeeper: HTTPS from CloudFront only",
+      // 外への通信（ECR、SSM、openBD、Let's Encrypt）は許可する
       allowAllOutbound: true,
     });
+    securityGroup.addIngressRule(
+      ec2.Peer.prefixList(CLOUDFRONT_PREFIX_LIST_ID),
+      ec2.Port.tcp(443),
+      "HTTPS from CloudFront",
+    );
 
     // t4g は ARM（Graviton）なので、イメージも ARM 用にビルドする
     const image = new ecrAssets.DockerImageAsset(this, "AppImage", {
-      directory: props?.imageDirectory ?? REPO_ROOT,
+      directory: props.imageDirectory ?? REPO_ROOT,
       platform: ecrAssets.Platform.LINUX_ARM64,
     });
+
+    // nginx：CloudFront からの HTTPS を受け、EC2 の中のコンテナ（127.0.0.1:8000）に渡す
+    const nginxConf = [
+      "server {",
+      "    listen 443 ssl;",
+      `    server_name ${originDomainName};`,
+      `    ssl_certificate /etc/letsencrypt/live/${originDomainName}/fullchain.pem;`,
+      `    ssl_certificate_key /etc/letsencrypt/live/${originDomainName}/privkey.pem;`,
+      "    ssl_protocols TLSv1.2 TLSv1.3;",
+      "    client_max_body_size 1m;",
+      "    location / {",
+      `        proxy_pass http://127.0.0.1:${APP_PORT};`,
+      "        proxy_set_header Host $host;",
+      "    }",
+      "}",
+    ].join("\n");
 
     const userData = ec2.UserData.forLinux();
     userData.addCommands(
       "set -euo pipefail",
-      "dnf install -y docker",
+      "dnf install -y docker nginx python3",
       "systemctl enable --now docker",
+
+      // Let's Encrypt の証明書を取る。所有の証明は Route 53 に TXT レコードを書いて行う（DNS-01）。
+      // 80 番を開けずに済む。certbot は公式の手順どおり Python の仮想環境に入れる
+      "python3 -m venv /opt/certbot",
+      "/opt/certbot/bin/pip install --quiet certbot certbot-dns-route53",
+      `${CERTBOT} certonly --dns-route53 -d ${originDomainName} --non-interactive --agree-tos --register-unsafely-without-email`,
+      // 証明書の期限は 90 日。毎日確かめて、近ければ更新し、nginx に読み込み直させる
+      "cat > /etc/systemd/system/certbot-renew.service <<'EOF'",
+      "[Service]",
+      "Type=oneshot",
+      `ExecStart=${CERTBOT} renew --quiet --deploy-hook "systemctl reload nginx"`,
+      "EOF",
+      "cat > /etc/systemd/system/certbot-renew.timer <<'EOF'",
+      "[Timer]",
+      "OnCalendar=daily",
+      "RandomizedDelaySec=1h",
+      "Persistent=true",
+      "[Install]",
+      "WantedBy=timers.target",
+      "EOF",
+      "systemctl daemon-reload",
+      "systemctl enable --now certbot-renew.timer",
+
+      `cat > /etc/nginx/conf.d/bookkeeper.conf <<'EOF'`,
+      nginxConf,
+      "EOF",
+      "systemctl enable --now nginx",
+
       // ECR にログインしてイメージを取得する（EC2 の IAM ロールの権限を使う）
       `aws ecr get-login-password --region ${this.region} | docker login --username AWS --password-stdin ${this.account}.dkr.ecr.${this.region}.${this.urlSuffix}`,
       `docker pull ${image.imageUri}`,
-      // ログインの設定を SSM パラメータストアから読む（SecureString は復号して読む）。
+      // ログインの設定と秘密のヘッダーの値を SSM パラメータストアから読む（SecureString は復号）。
       // 変数に入れてから使うのは、読めなかったときに set -e で止めるため
-      ...AUTH_PARAMETERS.map(
+      ...APP_PARAMETERS.map(
         ({ name, env }) =>
           `${env}=$(aws ssm get-parameter --region ${this.region} --name ${name} --with-decryption --query Parameter.Value --output text)`,
       ),
       // root だけが読めるファイルにして、コンテナに渡したらすぐ消す
       "umask 077",
-      `mkdir -p ${AUTH_ENV_DIR}`,
-      `printf '%s\\n' ${AUTH_PARAMETERS.map(({ env }) => `"${env}=$${env}"`).join(" ")} > ${AUTH_ENV_FILE}`,
+      `mkdir -p ${APP_ENV_DIR}`,
+      `printf '%s\\n' ${APP_PARAMETERS.map(({ env }) => `"${env}=$${env}"`).join(" ")} > ${APP_ENV_FILE}`,
       // ポートは EC2 の中の 127.0.0.1 にだけ出す。DB はボリュームに置き、コンテナを作り直しても残す
-      `docker run -d --name bookkeeper --restart unless-stopped -p 127.0.0.1:${APP_PORT}:${APP_PORT} -v bookkeeper-data:/data --env-file ${AUTH_ENV_FILE} ${image.imageUri}`,
-      `rm -f ${AUTH_ENV_FILE}`,
+      `docker run -d --name bookkeeper --restart unless-stopped -p 127.0.0.1:${APP_PORT}:${APP_PORT} -v bookkeeper-data:/data --env-file ${APP_ENV_FILE} ${image.imageUri}`,
+      `rm -f ${APP_ENV_FILE}`,
     );
 
     const instance = new ec2.Instance(this, "AppInstance", {
@@ -142,25 +225,110 @@ export class BookkeeperStack extends cdk.Stack {
       }),
     );
 
-    // ログインの設定のパラメータだけを読めるようにする。
+    // 起動時に読むパラメータだけを読めるようにする。
     // 復号の kms:Decrypt は足さない。AWS 管理の鍵 aws/ssm は、鍵のポリシーでアカウント内に許可している
     instance.role.addToPrincipalPolicy(
       new iam.PolicyStatement({
         actions: ["ssm:GetParameter"],
-        resources: [
-          this.formatArn({
-            service: "ssm",
-            resource: "parameter",
-            resourceName: `${AUTH_PARAMETER_PREFIX.slice(1)}/*`,
-          }),
-        ],
+        resources: [`${AUTH_PARAMETER_PREFIX}/*`, ORIGIN_VERIFY_PARAMETER].map((name) =>
+          this.formatArn({ service: "ssm", resource: "parameter", resourceName: name.slice(1) }),
+        ),
       }),
     );
 
+    // certbot が Route 53 で所有を証明するための権限。
+    // 書き換えられるのは、このドメインの _acme-challenge の TXT レコードだけ
+    const hostedZone = route53.HostedZone.fromHostedZoneAttributes(this, "HostedZone", {
+      hostedZoneId: props.site.hostedZoneId,
+      zoneName: props.site.zoneName,
+    });
+    instance.role.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        actions: ["route53:ChangeResourceRecordSets"],
+        resources: [hostedZone.hostedZoneArn],
+        conditions: {
+          "ForAllValues:StringEquals": {
+            "route53:ChangeResourceRecordSetsNormalizedRecordNames": [
+              `_acme-challenge.${originDomainName}`,
+            ],
+            "route53:ChangeResourceRecordSetsRecordTypes": ["TXT"],
+          },
+        },
+      }),
+    );
+    instance.role.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        // certbot がホストゾーンを探し、変更が反映されたかを確かめるため
+        actions: ["route53:ListHostedZones", "route53:GetChange"],
+        resources: ["*"],
+      }),
+    );
+
+    // CloudFront が EC2 につなぐときの名前
+    new route53.ARecord(this, "OriginRecord", {
+      zone: hostedZone,
+      recordName: originDomainName,
+      target: route53.RecordTarget.fromIpAddresses(instance.instancePublicIp),
+      ttl: cdk.Duration.minutes(1),
+    });
+
+    const origin = new origins.HttpOrigin(originDomainName, {
+      protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
+      originSslProtocols: [cloudfront.OriginSslPolicy.TLS_V1_2],
+      customHeaders: {
+        // 値はデプロイのときに SSM パラメータストアから読む（テンプレートには名前だけが残る）
+        [ORIGIN_VERIFY_HEADER]: ssm.StringParameter.valueForStringParameter(
+          this,
+          ORIGIN_VERIFY_PARAMETER,
+        ),
+      },
+    });
+
+    // API はキャッシュしない。Cookie（ログイン）・クエリ・必要なヘッダーをオリジンに渡す。
+    // Host は渡さない（渡すと、オリジンの証明書を cloudfront.net の名前で確かめることになる）
+    const apiOriginRequestPolicy = new cloudfront.OriginRequestPolicy(this, "ApiOriginRequest", {
+      cookieBehavior: cloudfront.OriginRequestCookieBehavior.all(),
+      queryStringBehavior: cloudfront.OriginRequestQueryStringBehavior.all(),
+      headerBehavior: cloudfront.OriginRequestHeaderBehavior.allowList(
+        // 利用者の IP（ログインの失敗を数える）
+        "CloudFront-Viewer-Address",
+        // CSRF 対策のヘッダー（backend/app/auth_middleware.py）
+        "X-Requested-With",
+        "Content-Type",
+        "Accept",
+      ),
+    });
+
+    const distribution = new cloudfront.Distribution(this, "Distribution", {
+      comment: "BookKeeper",
+      // 画面のファイル。ファイル名に内容のハッシュが入る assets/ は長く、index.html は毎回確かめる
+      // （どちらもアプリが Cache-Control で指定している。backend/app/frontend.py）
+      defaultBehavior: {
+        origin,
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+        cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+      },
+      additionalBehaviors: {
+        "/api/*": {
+          origin,
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+          originRequestPolicy: apiOriginRequestPolicy,
+          responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        },
+      },
+      // 日本を含む地域の拠点だけを使う
+      priceClass: cloudfront.PriceClass.PRICE_CLASS_200,
+      httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
+    });
+
+    new cdk.CfnOutput(this, "Url", { value: `https://${distribution.distributionDomainName}` });
     new cdk.CfnOutput(this, "InstanceId", { value: instance.instanceId });
     new cdk.CfnOutput(this, "PortForwardCommand", {
-      description:
-        "この PC の 8000 番を EC2 の中の 8000 番につなぐ（http://localhost:8000 を開く）",
+      description: "うまく動かないときの調査用。この PC の 8000 番を EC2 の中の 8000 番につなぐ",
       value: `aws ssm start-session --target ${instance.instanceId} --document-name AWS-StartPortForwardingSession --parameters portNumber=${APP_PORT},localPortNumber=${APP_PORT} --profile bookkeeper-dev`,
     });
   }

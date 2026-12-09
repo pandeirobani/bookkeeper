@@ -1,38 +1,48 @@
 # AWS で動かす
 
-BookKeeper を AWS の EC2 で動かす手順と、構成の判断をまとめる。構成は [infra/](../infra/) の CDK（TypeScript）で書いている。仕組み（permissions・IAM・SCP など）は [harness.md](harness.md) を参照。
+BookKeeper を AWS の EC2 で動かし、CloudFront で HTTPS にして公開する手順と、構成の判断をまとめる。構成は [infra/](../infra/) の CDK（TypeScript）で書いている。仕組み（permissions・IAM・SCP など）は [harness.md](harness.md) を参照。
 
-いまは**公開しない検証用**の構成。インターネットからは一切つながらず、自分の PC から SSM のポートフォワーディングで開く。ログイン機能（[auth.md](auth.md)）は有効にしてある。公開は HTTPS をそろえてから行う。
+利用者は `https://xxxx.cloudfront.net` で開き、ログイン（[auth.md](auth.md)）して使う。
 
 ## 構成
 
 ```
-インターネット
-   │（外向きの通信だけ。外からの接続は受け付けない）
- ┌─ VPC（ap-northeast-1a、パブリックサブネットだけ）────┐
- │  EC2 t4g.micro（Amazon Linux 2023、ARM）              │
- │   └ Docker でコンテナを起動（ECR からイメージを取得） │
- │  セキュリティグループ：受信ルールなし                  │
- └─────────────────────────────────────────┘
-自分の PC ─SSM のポートフォワーディング─→ EC2 の 127.0.0.1:8000 → http://localhost:8000
+利用者 ─HTTPS─→ CloudFront（xxxx.cloudfront.net。証明書は CloudFront の既定のもの）
+                    │ HTTPS（TLS 1.2 以上）＋ 秘密のヘッダー X-Origin-Verify
+                    ↓
+ ┌─ VPC（ap-northeast-1a、パブリックサブネットだけ）──────────────┐
+ │  EC2 t4g.micro（Amazon Linux 2023、ARM）  origin.<ドメイン>         │
+ │   ├ nginx：443 番で受ける（Let's Encrypt の証明書）                 │
+ │   └ Docker のコンテナ：EC2 の中の 127.0.0.1:8000                    │
+ │  セキュリティグループ：CloudFront のアドレスからの 443 番だけ        │
+ └────────────────────────────────────────────┘
+Route 53：origin.<ドメイン> → EC2 のパブリック IP
 ```
 
 | 判断 | 理由 |
 |---|---|
+| 利用者向けの URL は CloudFront の既定のもの（`*.cloudfront.net`） | 独自ドメインを付けるには、証明書（ACM）を us-east-1 に作る必要があり、組織の SCP（東京以外を拒否）とぶつかる。証明書は無料で自動 |
+| CloudFront から EC2 までも HTTPS | パスワードが平文で流れる区間を残さない。CloudFront はオリジンに、信頼できる認証局の証明書を求める（自己署名は不可）ので、買ったドメインの `origin.<ドメイン>` で Let's Encrypt の証明書を取る |
+| 証明書の所有の証明は DNS（Route 53 の TXT レコード） | 80 番を開けずに済む。EC2 のロールは `_acme-challenge.origin.<ドメイン>` の TXT レコードだけを書き換えられる |
+| セキュリティグループは CloudFront のプレフィックスリストからの 443 番だけ | CloudFront を通らない接続を受け付けない。プレフィックスリストはルール 55 個分として数えられる |
+| 秘密のヘッダー | プレフィックスリストは他人の CloudFront とも共通なので、自分の CloudFront だけが付ける値をアプリで確かめる。値は SSM パラメータ（String）に置き、CloudFront の設定にはデプロイのときに読み込む（テンプレートには名前だけ）。CloudFront の設定で読むため SecureString にはできない |
+| VPC オリジン（EC2 をプライベートサブネットに置く）は使わない | いちばん安全な形だが、プライベートサブネットから ECR・SSM・openBD に出るために NAT か VPC エンドポイントが要り、月 45 ドル以上かかる |
+| `/api/*` はキャッシュしない | ログインの Cookie と、利用者の IP（`CloudFront-Viewer-Address`）、CSRF 対策のヘッダーをオリジンに渡す。Host は渡さない（渡すと、オリジンの証明書を cloudfront.net の名前で確かめることになる） |
+| セキュリティヘッダー | CloudFront の管理ポリシー（SecurityHeadersPolicy）で HSTS などを付ける |
 | NAT ゲートウェイを使わない | 時間あたりの料金が高い（月 30 ドル以上）。EC2 をパブリックサブネットに置き、パブリック IPv4 で外（ECR・SSM・openBD）に出る |
 | VPC エンドポイントを使わない | ECR と SSM で 4 つ以上必要で、パブリック IPv4 より高い。また openBD（AWS の外）には届かない |
-| セキュリティグループの受信ルールなし | 外からは一切つながらない。SSH のポートも開けない |
+| SSH のポートは開けない | 人は SSM の Session Manager でつなぐ |
 | 接続は SSM の Session Manager | 鍵ファイルが不要。使える人を IAM（SSO）で決められ、接続の記録が CloudTrail に残る |
-| コンテナのポートは EC2 の中の 127.0.0.1 にだけ出す | 万一セキュリティグループを開けても、コンテナには直接届かない |
+| コンテナのポートは EC2 の中の 127.0.0.1 にだけ出す | 外からは nginx（HTTPS）を通らないと届かない |
 | t4g（ARM・Graviton） | 同じ性能の x86 より安い。nano（0.5GB）では Docker と Python に足りない恐れがあるので micro |
 | IMDSv2 必須、EBS 暗号化 | EC2 の基本のセキュリティ設定 |
-| EC2 の IAM ロールは最小限 | Session Manager の接続に要る 5 つの操作、bootstrap の ECR リポジトリからのイメージの取得、`/bookkeeper/auth/*` のパラメータの読み取りだけ。AWS 管理の AmazonSSMManagedInstanceCore は、`ssm:GetParameter` をすべてのパラメータに許可していて広すぎるので使わない |
+| EC2 の IAM ロールは最小限 | Session Manager の接続に要る 5 つの操作、bootstrap の ECR リポジトリからのイメージの取得、起動時に読むパラメータの読み取り、証明書のための TXT レコードの書き換えだけ。AWS 管理の AmazonSSMManagedInstanceCore は、`ssm:GetParameter` をすべてのパラメータに許可していて広すぎるので使わない |
 | ログインの設定は SSM パラメータストアに置く | 下の「ログインの設定」を参照 |
 | AZ を明示する（ap-northeast-1a） | 省くと `cdk synth` のたびに AZ の一覧を AWS に問い合わせ、CI で失敗する |
 
-これらの判断は、`infra/test/bookkeeper-stack.test.ts` のテストでも確かめている（NAT がない、受信ルールがない、インスタンスの種類が SCP で許可したもの、IMDSv2、暗号化、Session Manager の最小限の権限、AWS 管理のポリシーと管理者の権限がない、パラメータは `/bookkeeper/auth/*` だけ読める、起動時にパラメータを読む、テンプレートに秘密の値がない、ポートが 127.0.0.1）。
+これらの判断は、`infra/test/bookkeeper-stack.test.ts` のテストでも確かめている（NAT がない、受信は CloudFront からの 443 番だけ、インスタンスの種類が SCP で許可したもの、IMDSv2、暗号化、Session Manager の最小限の権限、AWS 管理のポリシーと管理者の権限がない、読めるパラメータ、Route 53 で書き換えられるレコード、起動時にパラメータを読む、テンプレートに秘密の値がない、ポートが 127.0.0.1、証明書の取得と更新、オリジンへの HTTPS と秘密のヘッダー、`/api/*` のキャッシュと渡すヘッダー、セキュリティヘッダー）。
 
-## ログインの設定
+## SSM パラメータストアに置く設定
 
 本番用のイメージは、ログインの設定がないと起動しない（[auth.md](auth.md)）。設定は SSM パラメータストアに置き、EC2 の起動時（ユーザーデータ）に読んでコンテナに渡す。
 
@@ -41,10 +51,11 @@ BookKeeper を AWS の EC2 で動かす手順と、構成の判断をまとめ�
 | `/bookkeeper/auth/username` | String | `AUTH_USERNAME` |
 | `/bookkeeper/auth/password-hash` | SecureString | `AUTH_PASSWORD_HASH` |
 | `/bookkeeper/auth/session-secret` | SecureString | `SESSION_SECRET` |
+| `/bookkeeper/origin/verify-secret` | String | `ORIGIN_VERIFY_SECRET`（CloudFront の秘密のヘッダーの値） |
 
 - SecureString は、AWS 管理の KMS の鍵 `aws/ssm` で暗号化して保存する。この鍵は、鍵のポリシーでアカウント内の IAM の主体に復号を許可しているので、EC2 のロールに `kms:Decrypt` は足さない
 - パラメータは CDK では作らず、人が CLI で作る。CloudFormation は SecureString を作れず、秘密の値をコードやテンプレートに残さないため
-- EC2 では、読んだ値を `/run/bookkeeper/auth.env`（メモリ上。root だけが読める）に書き、`docker run --env-file` で渡したらすぐ消す。コンテナの設定には残るので、EC2 の root は `docker inspect` で見られる
+- EC2 では、読んだ値を `/run/bookkeeper/app.env`（メモリ上。root だけが読める）に書き、`docker run --env-file` で渡したらすぐ消す。コンテナの設定には残るので、EC2 の root は `docker inspect` で見られる
 - `cdk destroy` の後もパラメータは残す。標準のパラメータは無料で、次の deploy でそのまま使う
 
 ## イメージ
@@ -63,8 +74,12 @@ x86 の PC で ARM 用にビルドすると、Docker のエミュレーション
 | SSM Session Manager | EC2 なら追加料金なし | 0 |
 | SSM パラメータストア（標準のパラメータ） | 保存も、通常の頻度の API の呼び出しも追加料金なし | 0 |
 | KMS の `aws/ssm` の鍵 | 鍵は無料。リクエストは月 20,000 件まで無料枠（起動時に数件） | 0 |
+| CloudFront（従量課金） | 無料枠：月 1TB の転送、1,000 万リクエスト | 0 |
+| Route 53 のホストゾーン | 0.50 ドル/月（日割りにならない） | 0.5 ドル |
+| Let's Encrypt | 無料 | 0 |
+| ドメイン | TLD による。年額をカードで支払う（クレジットは使えない） | — |
 
-ずっと動かすと月 12 ドル前後になり、予算（月 3 ドル）を超える。**検証する間だけ作り、終わったら消す。**
+ずっと動かすと月 13 ドル前後。公開する間は予算を上げ、夜と土日は EC2 を止めて抑える予定（フェーズ4の 4-4b）。
 
 ## 手順
 
@@ -76,6 +91,8 @@ x86 の PC で ARM 用にビルドすると、Docker のエミュレーション
 - Docker Desktop を起動する（イメージのビルドに使う）
 - AWS CLI 用の Session Manager プラグインを入れる（初回だけ。AWS の公式の手順に従う）
 - ログインの設定のパラメータを作る（初回だけ。下）
+- 秘密のヘッダーの値のパラメータを作る（初回だけ。下）
+- `infra/cdk.json` の context の `bookkeeper:zoneName`（買ったドメイン）と `bookkeeper:hostedZoneId` が正しいことを確かめる
 
 ### ログインの設定のパラメータを作る（初回だけ）
 
@@ -90,6 +107,13 @@ aws ssm put-parameter --name /bookkeeper/auth/session-secret --type SecureString
 
 値を変えるときは `--overwrite` を付ける。`session-secret` を変えると、全員がログアウトする（EC2 を作り直したときに反映される）。
 
+### 秘密のヘッダーの値のパラメータを作る（初回だけ）
+
+```powershell
+cd backend
+aws ssm put-parameter --name /bookkeeper/origin/verify-secret --type String --value (uv run python -m app.auth secret) --profile bookkeeper-dev
+```
+
 ### 作る
 
 ```powershell
@@ -98,21 +122,21 @@ npx cdk diff --profile bookkeeper-dev
 npx cdk deploy --profile bookkeeper-dev
 ```
 
-IAM やセキュリティグループを広げる変更があると、CDK が `Do you wish to deploy these changes (y/n)?` と確認する。`cdk diff` の内容と同じかを見てから `y` を押す。7 分ほどかかる。
+IAM やセキュリティグループを広げる変更があると、CDK が `Do you wish to deploy these changes (y/n)?` と確認する。`cdk diff` の内容と同じかを見てから `y` を押す。CloudFront を作るので、10 分以上かかる。
+
+EC2 を作り直すたびに、Let's Encrypt の証明書を取り直す。Let's Encrypt には、同じ名前の証明書は 1 週間に 5 回までという制限がある。作り直しが続くときは気を付ける。
 
 ### 開く
 
-`cdk deploy` は EC2 を作った時点で終わるが、中ではその後も 1 分半ほど、Docker のインストール、イメージの取得、コンテナの起動が続く。少し待ってから、`cdk deploy` の最後に出る `PortForwardCommand` を実行し、ターミナルを開いたまま http://localhost:8000 を開いて、ログインする。手元の 8000 番を使うので、開発用の BookKeeper は止めておく。
+`cdk deploy` は EC2 を作った時点で終わるが、中ではその後も数分、証明書の取得、Docker のインストール、イメージの取得、コンテナの起動が続く。少し待ってから、`cdk deploy` の最後に出る `Url`（`https://xxxx.cloudfront.net`）を開いて、ログインする。
 
-```powershell
-aws ssm start-session --target <InstanceId> --document-name AWS-StartPortForwardingSession --parameters portNumber=8000,localPortNumber=8000 --profile bookkeeper-dev
-```
-
-うまく開けないとき（`Connection to destination port failed` など）は、EC2 の起動ログを読み取り専用で確かめる。`ParameterNotFound` ならログインの設定のパラメータが足りない。ユーザーデータは最初の起動で 1 回だけ実行されるので、パラメータを作ったら EC2 を作り直す（destroy と deploy）。
+うまく開けないとき（502 など）は、EC2 の起動ログを読み取り専用で確かめる。`ParameterNotFound` ならパラメータが足りない。certbot のエラーなら証明書が取れていない。ユーザーデータは最初の起動で 1 回だけ実行されるので、直したら EC2 を作り直す（destroy と deploy）。
 
 ```powershell
 aws ec2 get-console-output --instance-id <InstanceId> --latest --profile bookkeeper-dev-readonly --query Output --output text
 ```
+
+EC2 の中を直接見たいときは、`PortForwardCommand` で http://localhost:8000 をつなぐ（秘密のヘッダーがないので、`/api/health` 以外は 403 になる）。
 
 ### 消す
 
@@ -138,6 +162,6 @@ npm run check:leftovers
 - EBS ボリューム、EBS スナップショット、既定でない VPC
 - bootstrap の ECR リポジトリのイメージ、`BookkeeperStack` の Lambda 関数とロググループ
 
-bootstrap のもの（`CDKToolkit` スタック、S3 バケット、ECR のリポジトリ）、最初からある既定の VPC、ログインの設定のパラメータ（無料で、次の deploy で使う）は、残っていてよいものとして数えない。
+bootstrap のもの（`CDKToolkit` スタック、S3 バケット、ECR のリポジトリ）、最初からある既定の VPC、SSM のパラメータ（無料で、次の deploy で使う）、ドメインとホストゾーン（続けて使う）は、残っていてよいものとして数えない。
 
 スクリプトで見つけられないものもある。翌日以降に、管理アカウントの「コストと使用状況」でサービスごとの料金が 0 になっているかも確かめる。
