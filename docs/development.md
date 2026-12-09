@@ -30,7 +30,7 @@ npm install
 
 - `uv run alembic upgrade head` は、DB（`backend/bookkeeper.db`）を作り、テーブルを最新の状態にする
 - `uv sync` は省いてもよい。`uv run` が実行のたびに、足りない依存関係を自動で入れる
-- サンプルのデータを入れるときは、`backend` で `uv run python -m app.sample_data` を実行する。本が登録されている DB には入れない
+- サンプルのデータを入れるときは、`backend` で `uv run python -m app.sample_data` を実行する。本が登録されている DB には入れない。公開しているデモ環境では、起動のたびにこのサンプルに戻す（`app/demo_reset.py`、環境変数 `DEMO_RESET_ON_START=true` のときだけ。手元では設定しない）
 - `npm install` は省けない。依存関係が足りないまま起動すると、`Failed to resolve import` のエラーになる
 
 ### 起動

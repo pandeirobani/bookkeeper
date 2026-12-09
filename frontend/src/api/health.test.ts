@@ -8,10 +8,10 @@ describe("fetchHealth", () => {
   });
 
   it("/api/health を呼び、レスポンスを返す", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ status: "ok" }));
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ status: "ok", demo: false }));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(fetchHealth()).resolves.toEqual({ status: "ok" });
+    await expect(fetchHealth()).resolves.toEqual({ status: "ok", demo: false });
     expect(fetchMock).toHaveBeenCalledWith("/api/health", expect.anything());
   });
 

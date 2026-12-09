@@ -71,6 +71,12 @@ const MAINTENANCE_DIR = path.join(import.meta.dirname, "..", "maintenance");
 /** 起動のたびに、自分のパブリック IP を Route 53 に書き込むスクリプト */
 const UPDATE_DNS_SCRIPT = "/usr/local/bin/update-origin-dns";
 
+/**
+ * 公開しているデモ環境として、コンテナの起動のたびにデータをサンプルに戻す（backend/app/demo_reset.py）。
+ * EC2 は平日の毎朝起動するので、毎朝初期化される
+ */
+export const DEMO_RESET_ENV = "DEMO_RESET_ON_START";
+
 /** Let's Encrypt の証明書を取る certbot を入れる場所 */
 const CERTBOT = "/opt/certbot/bin/certbot";
 
@@ -247,7 +253,7 @@ export class BookkeeperStack extends cdk.Stack {
       `mkdir -p ${APP_ENV_DIR}`,
       `printf '%s\\n' ${APP_PARAMETERS.map(({ env }) => `"${env}=$${env}"`).join(" ")} > ${APP_ENV_FILE}`,
       // ポートは EC2 の中の 127.0.0.1 にだけ出す。DB はボリュームに置き、コンテナを作り直しても残す
-      `docker run -d --name bookkeeper --restart unless-stopped -p 127.0.0.1:${APP_PORT}:${APP_PORT} -v bookkeeper-data:/data --env-file ${APP_ENV_FILE} ${image.imageUri}`,
+      `docker run -d --name bookkeeper --restart unless-stopped -p 127.0.0.1:${APP_PORT}:${APP_PORT} -v bookkeeper-data:/data --env-file ${APP_ENV_FILE} -e ${DEMO_RESET_ENV}=true ${image.imageUri}`,
       `rm -f ${APP_ENV_FILE}`,
     );
 

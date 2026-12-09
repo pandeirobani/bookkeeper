@@ -197,6 +197,13 @@ def insert_sample_data(session: Session, today: date) -> int:
             "空の DB で実行してください"
         )
 
+    count = add_sample_data(session, today)
+    session.commit()
+    return count
+
+
+def add_sample_data(session: Session, today: date) -> int:
+    """サンプルのデータをセッションに足し、足した本の冊数を返す。commit はしない"""
     for sample in SAMPLE_BOOKS:
         book = Book(
             **sample.book.model_dump(),
@@ -222,7 +229,6 @@ def insert_sample_data(session: Session, today: date) -> int:
             )
             session.add(Purchase(book_id=book.id, **purchase.model_dump()))
 
-    session.commit()
     return len(SAMPLE_BOOKS)
 
 

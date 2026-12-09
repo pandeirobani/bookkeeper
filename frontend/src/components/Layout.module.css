@@ -64,3 +64,11 @@
   font-size: 14px;
   border-top: 1px solid var(--border);
 }
+
+.demoNotice {
+  margin: 0;
+  padding: 8px 24px;
+  font-size: 14px;
+  color: var(--text-h);
+  border-bottom: 2px solid var(--accent);
+}
