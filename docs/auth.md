@@ -4,7 +4,7 @@ BookKeeper を公開するときに、API をログインで守る仕組み。�
 
 **ログインは設定したときだけ有効**になる。手元の開発環境（`docker compose`、`uv run fastapi dev`）では設定しないので、今までどおりログインなしで使える。
 
-コードは `backend/app/auth.py`（部品）、`backend/app/routers/auth.py`（API）、`backend/app/auth_middleware.py`（API を守るミドルウェア）。
+コードは `backend/app/auth.py`（部品）、`backend/app/routers/auth.py`（API）、`backend/app/auth_middleware.py`（API を守るミドルウェア）、`frontend/src/auth/`（画面）。
 
 ## 設定（環境変数）
 
@@ -76,7 +76,21 @@ DB を使わない方式なので、1 つの Cookie だけを無効にするこ�
 | 大きな入力でハッシュの計算に時間をかけさせる | ID は 100 文字、パスワードは 200 文字まで |
 | 記録 | ログインの成功・失敗・拒否を、接続元とともにログに残す。パスワードは残さない |
 
-## 限界
+## 画面
+
+| 部品 | 役割 |
+|---|---|
+| `auth/AuthProvider.tsx` | 画面を開いたときに `GET /api/auth/me` で 1 回だけ確かめ、ログインの状態（確認中・無効・ログイン済み・未ログイン・不明）をアプリ全体で共有する（React の Context） |
+| `auth/RequireLogin.tsx` | ログインの画面以外をすべて囲む。未ログインなら `/login?next=元の画面` に移る |
+| `pages/LoginPage.tsx` | ログインの画面。ログインしたら `next` の画面に戻る |
+| `api/client.ts` | すべてのリクエストに `X-Requested-With: BookKeeper` を付ける。API が 401 を返したら（ログインが切れた）、AuthProvider に知らせてログインの画面に移る |
+| `components/Layout.tsx` | ログイン中は ID とログアウトのボタンを出す。未ログインのときはメニューを出さない |
+
+- ログイン機能が無効な環境では、`me` が `auth_enabled: false` を返すので、画面は今までと同じ（ログインの画面もログアウトのボタンも出ない）
+- `me` を確かめられなかったとき（サーバーに接続できないなど）は、画面をそのまま出し、各画面のエラーの表示に任せる。API が 401 を返せば、そこでログインの画面に移る
+- `next` は URL から来るので、誰でも好きな値を入れたリンクを作れる。ほかのサイトに飛ばされないよう（オープンリダイレクト）、`/` で始まり `//`・`/\` で始まらないパスだけを受け付け、それ以外は本の一覧に戻る（`auth/nextPath.ts`）
+- ログインに失敗したら、パスワードの欄を空にする
+
 
 - 試行回数の記録は、1 つのプロセスのメモリに持つ。uvicorn のワーカーが 1 つであることが前提で、再起動すると数え直しになる
 - 接続元は、直接つながってきた相手の IP アドレスで数える。CloudFront の後ろに置くと CloudFront の IP アドレスになるので、そのときに見直す

@@ -46,6 +46,23 @@ function clientError(status: number, type: string, msg: string): ApiError {
   return new ApiError(status, [{ type, loc: [], msg }]);
 }
 
+/**
+ * CSRF 対策のヘッダー。ログイン機能が有効なとき、バックエンドは書き込みの API に
+ * これがないと 403 を返す（backend/app/auth_middleware.py）。
+ * ほかのサイトのフォームからは付けられないので、BookKeeper の画面からのリクエストだと分かる
+ */
+export const CSRF_HEADER = { "X-Requested-With": "BookKeeper" } as const;
+
+let unauthorizedHandler: (() => void) | null = null;
+
+/**
+ * API が 401（ログインしていない・ログインが切れた）を返したときに呼ぶ処理を登録する。
+ * ログインの状態を持つ AuthProvider が登録する。null で解除する
+ */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 export type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "DELETE";
   /** JSONにして送る値 */
@@ -53,7 +70,7 @@ export type RequestOptions = {
 };
 
 async function send(path: string, { method = "GET", body }: RequestOptions): Promise<Response> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: "application/json", ...CSRF_HEADER };
   const init: RequestInit = { method, headers };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -69,6 +86,10 @@ async function send(path: string, { method = "GET", body }: RequestOptions): Pro
   }
 
   if (!response.ok) {
+    // ログインの API の 401 は「ID かパスワードが違う」なので、ログインが切れたとはみなさない
+    if (response.status === 401 && !path.startsWith("/auth/")) {
+      unauthorizedHandler?.();
+    }
     throw await errorFromResponse(response);
   }
   return response;

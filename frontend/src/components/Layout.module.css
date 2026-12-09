@@ -36,6 +36,24 @@
   border-bottom-color: var(--accent);
 }
 
+.account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  font-size: 14px;
+}
+
+.logout {
+  padding: 4px 12px;
+  font: inherit;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
 .main {
   flex: 1;
   padding: 24px;

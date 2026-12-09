@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ApiError, apiRequest, apiRequestWithoutContent } from "./client.ts";
+import {
+  ApiError,
+  apiRequest,
+  apiRequestWithoutContent,
+  setUnauthorizedHandler,
+} from "./client.ts";
 
 const itemSchema = z.object({ id: z.number(), title: z.string() });
 
@@ -33,7 +38,7 @@ describe("apiRequest", () => {
     });
     expect(fetchMock).toHaveBeenCalledWith("/api/books/1", {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", "X-Requested-With": "BookKeeper" },
     });
   });
 
@@ -44,7 +49,11 @@ describe("apiRequest", () => {
 
     expect(fetchMock).toHaveBeenCalledWith("/api/books", {
       method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      headers: {
+        Accept: "application/json",
+        "X-Requested-With": "BookKeeper",
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ title: "テスト書籍" }),
     });
   });
@@ -110,7 +119,7 @@ describe("apiRequestWithoutContent", () => {
     );
     expect(fetchMock).toHaveBeenCalledWith("/api/books/1", {
       method: "DELETE",
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", "X-Requested-With": "BookKeeper" },
     });
   });
 
@@ -124,5 +133,49 @@ describe("apiRequestWithoutContent", () => {
 
     expect(error.status).toBe(404);
     expect(error.details).toEqual(detail);
+  });
+});
+
+describe("401 のとき", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setUnauthorizedHandler(null);
+  });
+
+  const unauthorized = () =>
+    Response.json(
+      { detail: [{ type: "not_authenticated", loc: [], msg: "ログインしてください" }] },
+      { status: 401 },
+    );
+
+  it("登録した処理を呼び、ApiError を投げる", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    stubFetch(unauthorized());
+
+    const error = await catchApiError(apiRequest("/books", itemSchema));
+
+    expect(error.status).toBe(401);
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it("ログインの API の 401（ID かパスワードが違う）では呼ばない", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    stubFetch(unauthorized());
+
+    await catchApiError(apiRequestWithoutContent("/auth/login", { method: "POST", body: {} }));
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("ほかのエラーでは呼ばない", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    stubFetch(Response.json({ detail: [] }, { status: 403 }));
+
+    await catchApiError(apiRequest("/books", itemSchema));
+
+    expect(handler).not.toHaveBeenCalled();
   });
 });

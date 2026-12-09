@@ -1,9 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App.tsx";
 
+// ログイン機能が無効な環境（手元）。ログインの流れは auth/login.test.tsx で確かめる
+vi.mock("./api/auth.ts", () => ({
+  fetchMe: vi.fn().mockResolvedValue({ auth_enabled: false, authenticated: true, username: null }),
+}));
 vi.mock("./api/health.ts", () => ({
   fetchHealth: vi.fn().mockResolvedValue({ status: "ok" }),
 }));
@@ -18,29 +22,33 @@ vi.mock("./api/tsundoku.ts", () => ({
   fetchTsundoku: vi.fn().mockResolvedValue([]),
 }));
 
-function renderApp(path = "/") {
+/** ログインの状態を確かめ終えるまで待つ */
+async function renderApp(path = "/") {
   render(
     <MemoryRouter initialEntries={[path]}>
       <App />
     </MemoryRouter>,
   );
+  await waitFor(() => {
+    expect(screen.queryByText("ログインの状態を確かめています…")).not.toBeInTheDocument();
+  });
 }
 
 describe("App", () => {
-  it("アプリ名の見出しを表示する", () => {
-    renderApp();
+  it("アプリ名の見出しを表示する", async () => {
+    await renderApp();
 
     expect(screen.getByRole("heading", { level: 1, name: "BookKeeper" })).toBeInTheDocument();
   });
 
   it("バックエンドとの疎通状態を表示する", async () => {
-    renderApp();
+    await renderApp();
 
     expect(await screen.findByText("バックエンド：接続OK")).toBeInTheDocument();
   });
 
-  it("/ では本の一覧を表示し、メニューの「本の一覧」を選択中にする", () => {
-    renderApp("/");
+  it("/ では本の一覧を表示し、メニューの「本の一覧」を選択中にする", async () => {
+    await renderApp("/");
 
     expect(screen.getByRole("heading", { level: 2, name: "本の一覧" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "本の一覧" })).toHaveAttribute("aria-current", "page");
@@ -49,7 +57,7 @@ describe("App", () => {
 
   it("メニューのリンクで画面を切り替える", async () => {
     const user = userEvent.setup();
-    renderApp("/");
+    await renderApp("/");
 
     await user.click(screen.getByRole("link", { name: "本を登録" }));
 
@@ -60,7 +68,7 @@ describe("App", () => {
 
   it("メニューの「積読」から積読の画面に移れる", async () => {
     const user = userEvent.setup();
-    renderApp("/");
+    await renderApp("/");
 
     await user.click(screen.getByRole("link", { name: "積読" }));
 
@@ -70,7 +78,7 @@ describe("App", () => {
 
   it("メニューの「書籍費」から書籍費の画面に移れる", async () => {
     const user = userEvent.setup();
-    renderApp("/");
+    await renderApp("/");
 
     await user.click(screen.getByRole("link", { name: "書籍費" }));
 
@@ -80,7 +88,7 @@ describe("App", () => {
 
   it("存在しないURLでは「ページが見つかりません」を表示する", async () => {
     const user = userEvent.setup();
-    renderApp("/unknown");
+    await renderApp("/unknown");
 
     expect(screen.getByRole("heading", { name: "ページが見つかりません" })).toBeInTheDocument();
 
