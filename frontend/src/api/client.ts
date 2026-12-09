@@ -95,12 +95,22 @@ async function send(path: string, { method = "GET", body }: RequestOptions): Pro
   return response;
 }
 
+/**
+ * AWS で公開している環境では、夜と土日にサーバーを止めている。その間は CloudFront が
+ * 503 と「公開時間外」のページ（HTML）を返す（infra/lib/bookkeeper-stack.ts、docs/aws.md）
+ */
+export const OUT_OF_HOURS_MESSAGE =
+  "公開時間外です（平日 8:00〜20:00）。時間内にもう一度お試しください";
+
 async function errorFromResponse(response: Response): Promise<ApiError> {
   // 500 などでは本文がJSONでないことがある
   const body: unknown = await response.json().catch(() => null);
   const parsed = apiErrorBodySchema.safeParse(body);
   if (parsed.success) {
     return new ApiError(response.status, parsed.data.detail);
+  }
+  if (response.status === 503) {
+    return clientError(503, "out_of_hours", OUT_OF_HOURS_MESSAGE);
   }
   return clientError(response.status, "server_error", "サーバーでエラーが起きました");
 }

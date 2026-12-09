@@ -51,6 +51,11 @@ def test_トップページは_index_html_を返す(client: TestClient) -> None:
     assert response.headers["cache-control"] == INDEX_CACHE_CONTROL
 
 
+def test_index_html_はどこにもキャッシュさせない() -> None:
+    # no-cache だと、EC2 を止めている間に CloudFront が古い画面を返す
+    assert INDEX_CACHE_CONTROL == "no-store"
+
+
 @pytest.mark.parametrize("path", ["/books/1", "/expenses/2026", "/tsundoku"])
 def test_画面の_URL_は_index_html_を返す(client: TestClient, path: str) -> None:
     response = client.get(path)
@@ -65,7 +70,7 @@ def test_assets_のファイルは長くキャッシュさせる(client: TestCli
     assert response.headers["cache-control"] == ASSETS_CACHE_CONTROL
 
 
-def test_assets_以外のファイルは毎回確かめさせる(client: TestClient) -> None:
+def test_assets_以外のファイルはキャッシュさせない(client: TestClient) -> None:
     response = client.get("/favicon.svg")
     assert response.status_code == 200
     assert response.headers["cache-control"] == INDEX_CACHE_CONTROL

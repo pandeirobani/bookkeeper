@@ -9,7 +9,9 @@ docker compose やテスト）は何もしない。開発中は Vite の開発�
 - それ以外は、ファイルがあればそれを返し、なければ index.html を返す。
   `/books/1` のような画面の URL は React Router がブラウザの中で扱うため
 - `assets/` のファイルは名前に内容のハッシュが入るので、長くキャッシュさせる。
-  index.html は新しい版をすぐ読み込めるよう、毎回確かめさせる
+  index.html はどこにもキャッシュさせない（no-store）。no-cache（使う前に毎回
+  確かめる）だと、EC2 を止めている間に CloudFront が確かめられず、古い画面を返す。
+  その画面は API で失敗するので、「公開時間外」のページが出なくなる
 """
 
 from pathlib import Path
@@ -19,7 +21,7 @@ from fastapi.responses import FileResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 ASSETS_CACHE_CONTROL = "public, max-age=31536000, immutable"
-INDEX_CACHE_CONTROL = "no-cache"
+INDEX_CACHE_CONTROL = "no-store"
 
 
 def add_frontend_routes(app: FastAPI, static_dir: Path) -> None:

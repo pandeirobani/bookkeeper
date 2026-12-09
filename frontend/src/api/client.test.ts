@@ -4,6 +4,7 @@ import {
   ApiError,
   apiRequest,
   apiRequestWithoutContent,
+  OUT_OF_HOURS_MESSAGE,
   setUnauthorizedHandler,
 } from "./client.ts";
 
@@ -74,6 +75,20 @@ describe("apiRequest", () => {
     expect(error.status).toBe(409);
     expect(error.details).toEqual(detail);
     expect(error.message).toBe("このISBNの本はすでに登録されています");
+  });
+
+  it("503 で本文が JSON でなければ、公開時間外として扱う", async () => {
+    stubFetch(
+      new Response("<!doctype html><title>公開時間外</title>", {
+        status: 503,
+        headers: { "Content-Type": "text/html" },
+      }),
+    );
+
+    const error = await catchApiError(apiRequest("/books", itemSchema));
+
+    expect(error.status).toBe(503);
+    expect(error.details).toEqual([{ type: "out_of_hours", loc: [], msg: OUT_OF_HOURS_MESSAGE }]);
   });
 
   it("エラーの本文が JSON でなければ、サーバーのエラーとして扱う", async () => {
