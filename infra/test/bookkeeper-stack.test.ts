@@ -304,6 +304,26 @@ describe("CloudFront", () => {
     });
   });
 
+  it("画面はアプリの Cache-Control に従い、no-store の index.html を CloudFront に残さない", () => {
+    // 最小 TTL が 0 より大きいと、no-store でもキャッシュされ、止めている間に古い画面が返る
+    template.hasResourceProperties("AWS::CloudFront::CachePolicy", {
+      CachePolicyConfig: Match.objectLike({
+        MinTTL: 0,
+        DefaultTTL: 0,
+        ParametersInCacheKeyAndForwardedToOrigin: Match.objectLike({
+          EnableAcceptEncodingGzip: true,
+          EnableAcceptEncodingBrotli: true,
+          HeadersConfig: { HeaderBehavior: "none" },
+        }),
+      }),
+    });
+    const config = distributionConfig();
+    expect(
+      ((config.DefaultCacheBehavior as Record<string, unknown>).CachePolicyId as { Ref?: string })
+        .Ref,
+    ).toMatch(/^FrontendCache/);
+  });
+
   it("Host はオリジンに渡さない（オリジンの証明書を origin.<ドメイン> で確かめるため）", () => {
     const policies = template.findResources("AWS::CloudFront::OriginRequestPolicy");
     expect(JSON.stringify(policies).toLowerCase()).not.toContain('"host"');

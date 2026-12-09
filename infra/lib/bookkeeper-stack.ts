@@ -397,15 +397,31 @@ export class BookkeeperStack extends cdk.Stack {
     });
     const maintenanceOrigin = origins.S3BucketOrigin.withOriginAccessControl(maintenanceBucket);
 
+    // 画面のファイルのキャッシュ。最小 TTL を 0 にして、アプリの Cache-Control に従わせる。
+    // AWS 管理の CachingOptimized は最小 TTL が 1 秒で、no-store でも CloudFront にキャッシュが残り、
+    // EC2 を止めている間にその古い index.html を返してしまう。
+    // AWS 管理の UseOriginCacheControlHeaders は Host をキーに含めて渡すので使わない
+    const frontendCachePolicy = new cloudfront.CachePolicy(this, "FrontendCache", {
+      comment: "BookKeeper: follow the origin Cache-Control",
+      minTtl: cdk.Duration.seconds(0),
+      defaultTtl: cdk.Duration.seconds(0),
+      maxTtl: cdk.Duration.days(365),
+      enableAcceptEncodingGzip: true,
+      enableAcceptEncodingBrotli: true,
+      cookieBehavior: cloudfront.CacheCookieBehavior.none(),
+      headerBehavior: cloudfront.CacheHeaderBehavior.none(),
+      queryStringBehavior: cloudfront.CacheQueryStringBehavior.none(),
+    });
+
     const distribution = new cloudfront.Distribution(this, "Distribution", {
       comment: "BookKeeper",
-      // 画面のファイル。ファイル名に内容のハッシュが入る assets/ は長く、index.html は毎回確かめる
+      // 画面のファイル。ファイル名に内容のハッシュが入る assets/ は長く、index.html はキャッシュしない
       // （どちらもアプリが Cache-Control で指定している。backend/app/frontend.py）
       defaultBehavior: {
         origin,
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
-        cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        cachePolicy: frontendCachePolicy,
         responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
       },
       additionalBehaviors: {

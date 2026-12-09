@@ -35,7 +35,7 @@ S3：止めている間のページ（CloudFront からだけ読める）
 | Elastic IP（固定の IP）を使わない | 止めている間も料金がかかる。代わりに、EC2 が起動のたびに IMDSv2 から自分のパブリック IP を読み、`origin.<ドメイン>` の A レコードを書き換える（systemd のサービス。10 分ごとにも書き直す）。EC2 のロールが書き換えられるのは、この A レコードの UPSERT だけ |
 | A レコードは CloudFormation で管理しない | 起動のたびに IP が変わり、CloudFormation の記録と実物がずれるため。そのため `cdk destroy` では消えない（下の「消す」） |
 | 止めている間のページは S3 に置き、CloudFront のエラーページにする | オリジンに届かない（502・503・504）ときに返す。S3 は公開せず、CloudFront からだけ読める（OAC）。起動したらすぐ戻るよう、エラーは 10 秒しかキャッシュしない。オリジンへの接続の待ち時間も短くしている（5 秒 × 2 回） |
-| 画面の入口（`index.html`）は `no-store` にする | `no-cache`（使う前に毎回確かめる）だと、止めている間に CloudFront が確かめられず、キャッシュの古い画面を返す（`RefreshHit`）。その画面は API で失敗し、「公開時間外」のページが出ない。CloudFront は圧縮あり・なしを別々にキャッシュするので、確かめるときはブラウザと同じ `Accept-Encoding` を付ける |
+| 画面の入口（`index.html`）は `no-store` にする | `no-cache`（使う前に毎回確かめる）だと、止めている間に CloudFront が確かめられず、キャッシュの古い画面を返す（`RefreshHit`）。その画面は API で失敗し、「公開時間外」のページが出ない。あわせて、画面のキャッシュポリシーは最小 TTL を 0 にした自分のものを使う。AWS 管理の CachingOptimized は最小 TTL が 1 秒で、最小 TTL が 0 より大きいと `no-store` でもキャッシュされる（AWS 管理の UseOriginCacheControlHeaders は Host をキーに含めて渡すので使わない）。CloudFront は圧縮あり・なしを別々にキャッシュするので、確かめるときはブラウザと同じ `Accept-Encoding` を付ける |
 | 画面を開いたまま止まったとき | API が 503 と HTML を返すので、画面に「公開時間外です（平日 8:00〜20:00）」と出す（`frontend/src/api/client.ts`） |
 | NAT ゲートウェイを使わない | 時間あたりの料金が高い（月 30 ドル以上）。EC2 をパブリックサブネットに置き、パブリック IPv4 で外（ECR・SSM・openBD）に出る |
 | VPC エンドポイントを使わない | ECR と SSM で 4 つ以上必要で、パブリック IPv4 より高い。また openBD（AWS の外）には届かない |
@@ -135,6 +135,14 @@ npx cdk deploy --profile bookkeeper-dev
 IAM やセキュリティグループを広げる変更があると、CDK が `Do you wish to deploy these changes (y/n)?` と確認する。`cdk diff` の内容と同じかを見てから `y` を押す。CloudFront を作るので、10 分以上かかる。
 
 EC2 を作り直すたびに、Let's Encrypt の証明書を取り直す。Let's Encrypt には、同じ名前の証明書は 1 週間に 5 回までという制限がある。作り直しが続くときは気を付ける。
+
+### CloudFront のキャッシュを消す
+
+画面のキャッシュの設定を変えたあとなど、CloudFront に残った古いものを消したいときに使う。月 1,000 パスまで無料（`/*` は 1 パスと数える）。`<DistributionId>` は CloudFront のコンソールか `aws cloudfront list-distributions` で調べる。
+
+```powershell
+aws cloudfront create-invalidation --distribution-id <DistributionId> --paths "/*" --profile bookkeeper-dev
+```
 
 ### 動かす時間
 
