@@ -12,6 +12,7 @@ from app.auth import AuthState, load_auth_settings
 from app.auth_middleware import add_auth_middleware
 from app.errors import http_exception_handler, request_validation_error_handler
 from app.frontend import add_frontend_routes
+from app.origin import add_origin_verify_middleware, load_origin_secret
 from app.routers import (
     auth,
     books,
@@ -41,6 +42,11 @@ app.add_exception_handler(StarletteHTTPException, http_exception_handler)
 if (_auth_settings := load_auth_settings(os.environ)) is not None:
     app.state.auth = AuthState(_auth_settings)
 add_auth_middleware(app)
+
+# CloudFront の後ろに置くときは、自分の CloudFront からのリクエストだけを受け付ける
+# （app/origin.py）。ログインより先に確かめるので後から足す（後に足したものが先に動く）
+app.state.origin_secret = load_origin_secret(os.environ)
+add_origin_verify_middleware(app)
 
 app.include_router(auth.router)
 app.include_router(books.router)
