@@ -13,6 +13,7 @@ from app.auth import (
     verify_credentials,
 )
 from app.errors import api_error
+from app.origin import client_address
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +39,6 @@ class MeResponse(BaseModel):
 def get_auth_state(request: Request) -> AuthState | None:
     state: AuthState | None = getattr(request.app.state, "auth", None)
     return state
-
-
-def client_address(request: Request) -> str:
-    """接続元（試行回数の制限に使う）"""
-    return request.client.host if request.client else "unknown"
 
 
 @router.post("/login", status_code=status.HTTP_204_NO_CONTENT)
