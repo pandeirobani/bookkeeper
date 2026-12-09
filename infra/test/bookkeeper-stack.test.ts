@@ -4,7 +4,34 @@ import * as path from "node:path";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import * as cdk from "aws-cdk-lib/core";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ALLOWED_INSTANCE_TYPES, BookkeeperStack } from "../lib/bookkeeper-stack.ts";
+import {
+  ALLOWED_INSTANCE_TYPES,
+  AUTH_PARAMETERS,
+  BookkeeperStack,
+} from "../lib/bookkeeper-stack.ts";
+
+interface PolicyStatement {
+  Effect: string;
+  Action: string | string[];
+  Resource: unknown;
+}
+
+/** スタックの IAM ポリシーの、すべての許可の文 */
+function allStatements(): PolicyStatement[] {
+  const policies = template.findResources("AWS::IAM::Policy");
+  return Object.values(policies).flatMap(
+    (policy) => policy.Properties.PolicyDocument.Statement as PolicyStatement[],
+  );
+}
+
+function actionsOf(statement: PolicyStatement): string[] {
+  return Array.isArray(statement.Action) ? statement.Action : [statement.Action];
+}
+
+function userDataText(): string {
+  const instances = template.findResources("AWS::EC2::Instance");
+  return JSON.stringify(Object.values(instances)[0].Properties.UserData);
+}
 
 let template: Template;
 
@@ -63,16 +90,57 @@ describe("EC2", () => {
     });
   });
 
-  it("IAM ロールに SSM で接続する権限を付ける", () => {
-    template.hasResourceProperties("AWS::IAM::Role", {
-      ManagedPolicyArns: Match.arrayWith([
-        Match.objectLike({
-          "Fn::Join": Match.arrayWith([
-            Match.arrayWith([Match.stringLikeRegexp("AmazonSSMManagedInstanceCore")]),
-          ]),
-        }),
+  it("IAM ロールに Session Manager で接続する最小限の権限を付ける", () => {
+    const actions = allStatements().flatMap(actionsOf);
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        "ssm:UpdateInstanceInformation",
+        "ssmmessages:CreateControlChannel",
+        "ssmmessages:CreateDataChannel",
+        "ssmmessages:OpenControlChannel",
+        "ssmmessages:OpenDataChannel",
       ]),
-    });
+    );
+  });
+
+  it("AWS 管理のポリシーを付けない（AmazonSSMManagedInstanceCore は全パラメータを読めて広すぎる）", () => {
+    const roles = template.findResources("AWS::IAM::Role");
+    for (const role of Object.values(roles)) {
+      expect(role.Properties.ManagedPolicyArns ?? []).toEqual([]);
+    }
+  });
+
+  it("パラメータはログインの設定（/bookkeeper/auth/*）だけを読める", () => {
+    const parameterStatements = allStatements().filter((statement) =>
+      actionsOf(statement).some((action) => action.startsWith("ssm:GetParameter")),
+    );
+    expect(parameterStatements).toHaveLength(1);
+    expect(actionsOf(parameterStatements[0])).toEqual(["ssm:GetParameter"]);
+    expect(JSON.stringify(parameterStatements[0].Resource)).toContain(
+      ":parameter/bookkeeper/auth/*",
+    );
+    // ssm:* や * のような広い許可もない
+    for (const statement of allStatements()) {
+      for (const action of actionsOf(statement)) {
+        expect(action).not.toMatch(/^(\*|ssm:\*|ssm:Get\*)$/);
+      }
+    }
+  });
+
+  it("起動時に SSM パラメータストアからログインの設定を読み、コンテナに渡す", () => {
+    const userData = userDataText();
+    for (const { name, env } of AUTH_PARAMETERS) {
+      expect(userData).toContain(`${env}=$(aws ssm get-parameter`);
+      expect(userData).toContain(`--name ${name} --with-decryption`);
+    }
+    expect(userData).toContain("--env-file /run/bookkeeper/auth.env");
+    expect(userData).toContain("rm -f /run/bookkeeper/auth.env");
+  });
+
+  it("テンプレートに秘密の値を書かない（SSM のパラメータを CloudFormation で作らない）", () => {
+    template.resourceCountIs("AWS::SSM::Parameter", 0);
+    const text = JSON.stringify(template.toJSON());
+    expect(text).not.toContain("$argon2id$");
   });
 
   it("IAM ロールに管理者の権限を付けない", () => {
@@ -81,8 +149,6 @@ describe("EC2", () => {
   });
 
   it("コンテナのポートは EC2 の中の 127.0.0.1 にだけ出す", () => {
-    const instances = template.findResources("AWS::EC2::Instance");
-    const userData = JSON.stringify(Object.values(instances)[0].Properties.UserData);
-    expect(userData).toContain("-p 127.0.0.1:8000:8000");
+    expect(userDataText()).toContain("-p 127.0.0.1:8000:8000");
   });
 });
