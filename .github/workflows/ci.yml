@@ -85,9 +85,27 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker build -t bookkeeper:ci .
+      - name: ログインの設定がなければ起動しないことを確かめる
+        run: |
+          if docker run --rm bookkeeper:ci; then
+            echo "ログインの設定がないのに起動しました"; exit 1
+          fi
+      - name: 確認用のログインの設定を作る
+        run: |
+          # CI の中だけで使う、その場限りのパスワードと鍵
+          password=$(openssl rand -base64 24)
+          echo "::add-mask::$password"
+          echo "CI_PASSWORD=$password" >> "$GITHUB_ENV"
+          {
+            echo "AUTH_USERNAME=ci"
+            echo "AUTH_PASSWORD_HASH=$(printf '%s\n' "$password" | docker run --rm -i bookkeeper:ci python -m app.auth hash --stdin)"
+            echo "SESSION_SECRET=$(openssl rand -base64 48)"
+            # CI は http で確かめるので、Cookie に Secure を付けない
+            echo "COOKIE_SECURE=false"
+          } > "$RUNNER_TEMP/auth.env"
       - name: 起動して確かめる
         run: |
-          docker run -d --name bookkeeper -p 127.0.0.1:8000:8000 bookkeeper:ci
+          docker run -d --name bookkeeper -p 127.0.0.1:8000:8000 --env-file "$RUNNER_TEMP/auth.env" bookkeeper:ci
           # ヘルスチェックが healthy になるまで待つ（最大 60 秒）
           for i in $(seq 1 30); do
             status=$(docker inspect --format '{{.State.Health.Status}}' bookkeeper)
@@ -95,10 +113,19 @@ jobs:
             sleep 2
           done
           docker inspect --format '{{.State.Health.Status}}' bookkeeper | grep -qx healthy
-          curl -fsS http://127.0.0.1:8000/api/health
-          curl -fsS http://127.0.0.1:8000/ | grep -q '<div id="root">'
-          curl -fsS http://127.0.0.1:8000/books/1 | grep -q '<div id="root">'
-          curl -fsS http://127.0.0.1:8000/api/books
+          base=http://127.0.0.1:8000
+          curl -fsS $base/api/health
+          curl -fsS $base/ | grep -q '<div id="root">'
+          curl -fsS $base/books/1 | grep -q '<div id="root">'
+          # ログインしていなければ 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' $base/api/books)" = 401
+          # CSRF のヘッダーがなければ 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+            -d "{\"username\":\"ci\",\"password\":\"$CI_PASSWORD\"}" $base/api/auth/login)" = 403
+          # ログインすれば使える
+          curl -fsS -c cookies.txt -H 'X-Requested-With: BookKeeper' -H 'Content-Type: application/json' \
+            -d "{\"username\":\"ci\",\"password\":\"$CI_PASSWORD\"}" $base/api/auth/login
+          curl -fsS -b cookies.txt $base/api/books
           # root ではないユーザーで動いているか
           test "$(docker exec bookkeeper id -u)" = 10001
       - name: 失敗したときのログ

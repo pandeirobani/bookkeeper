@@ -51,7 +51,10 @@ ENV PATH="/opt/venv/bin:$PATH" \
     # ビルドしたフロントエンドを、バックエンドから返す（app/frontend.py）
     STATIC_DIR=/app/static \
     # DB は /data に置く。ボリュームをつなげば、コンテナを作り直してもデータが残る
-    DATABASE_URL=sqlite:////data/bookkeeper.db
+    DATABASE_URL=sqlite:////data/bookkeeper.db \
+    # ログインの設定（AUTH_USERNAME・AUTH_PASSWORD_HASH・SESSION_SECRET）がなければ
+    # 起動しない。設定を忘れて、ログインなしで公開してしまわないように（app/auth.py）
+    AUTH_REQUIRED=true
 
 USER bookkeeper
 VOLUME ["/data"]
