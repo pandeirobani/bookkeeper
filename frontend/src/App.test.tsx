@@ -3,13 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App.tsx";
+import { fetchHealth } from "./api/health.ts";
 
 // ログイン機能が無効な環境（手元）。ログインの流れは auth/login.test.tsx で確かめる
 vi.mock("./api/auth.ts", () => ({
   fetchMe: vi.fn().mockResolvedValue({ auth_enabled: false, authenticated: true, username: null }),
 }));
 vi.mock("./api/health.ts", () => ({
-  fetchHealth: vi.fn().mockResolvedValue({ status: "ok" }),
+  fetchHealth: vi.fn().mockResolvedValue({ status: "ok", demo: false }),
 }));
 vi.mock("./api/books.ts", () => ({
   fetchBooks: vi.fn().mockResolvedValue([]),
@@ -45,6 +46,22 @@ describe("App", () => {
     await renderApp();
 
     expect(await screen.findByText("バックエンド：接続OK")).toBeInTheDocument();
+  });
+
+  it("手元（デモ環境でない）では、デモ環境の注意書きを出さない", async () => {
+    await renderApp();
+
+    await screen.findByText("バックエンド：接続OK");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("デモ環境では、データが初期化されることを知らせる", async () => {
+    vi.mocked(fetchHealth).mockResolvedValueOnce({ status: "ok", demo: true });
+    await renderApp();
+
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "デモ環境です。登録したデータは、平日の毎朝初期化されます",
+    );
   });
 
   it("/ では本の一覧を表示し、メニューの「本の一覧」を選択中にする", async () => {

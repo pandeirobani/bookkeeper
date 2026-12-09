@@ -9,6 +9,7 @@ import {
   APP_PARAMETERS,
   BookkeeperStack,
   CLOUDFRONT_PREFIX_LIST_ID,
+  DEMO_RESET_ENV,
   MAINTENANCE_PAGE,
   ORIGIN_VERIFY_HEADER,
   ORIGIN_VERIFY_PARAMETER,
@@ -335,6 +336,15 @@ describe("CloudFront", () => {
     const securityHeaders = "67f7725c-6f97-4210-82d7-5512b31e9d03";
     expect((config.DefaultCacheBehavior as Record<string, unknown>).ResponseHeadersPolicyId).toBe(
       securityHeaders,
+    );
+  });
+});
+
+describe("デモ環境", () => {
+  it("コンテナの起動のたびに、データをサンプルに戻す", () => {
+    expect(DEMO_RESET_ENV).toBe("DEMO_RESET_ON_START");
+    expect(userDataText()).toContain(
+      `--env-file /run/bookkeeper/app.env -e ${DEMO_RESET_ENV}=true`,
     );
   });
 });

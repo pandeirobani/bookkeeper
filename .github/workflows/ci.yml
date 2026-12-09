@@ -102,19 +102,27 @@ jobs:
             echo "SESSION_SECRET=$(openssl rand -base64 48)"
             # CI は http で確かめるので、Cookie に Secure を付けない
             echo "COOKIE_SECURE=false"
+            # 公開しているデモ環境と同じく、起動のたびにデータを初期化する
+            echo "DEMO_RESET_ON_START=true"
           } > "$RUNNER_TEMP/auth.env"
       - name: 起動して確かめる
         run: |
-          docker run -d --name bookkeeper -p 127.0.0.1:8000:8000 --env-file "$RUNNER_TEMP/auth.env" bookkeeper:ci
           # ヘルスチェックが healthy になるまで待つ（最大 60 秒）
-          for i in $(seq 1 30); do
-            status=$(docker inspect --format '{{.State.Health.Status}}' bookkeeper)
-            [ "$status" = healthy ] && break
-            sleep 2
-          done
-          docker inspect --format '{{.State.Health.Status}}' bookkeeper | grep -qx healthy
+          wait_healthy() {
+            for i in $(seq 1 30); do
+              status=$(docker inspect --format '{{.State.Health.Status}}' bookkeeper)
+              [ "$status" = healthy ] && break
+              sleep 2
+            done
+            docker inspect --format '{{.State.Health.Status}}' bookkeeper | grep -qx healthy
+          }
+          count_books() {
+            curl -fsS -b cookies.txt $base/api/books | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'
+          }
+          docker run -d --name bookkeeper -p 127.0.0.1:8000:8000 --env-file "$RUNNER_TEMP/auth.env" bookkeeper:ci
+          wait_healthy
           base=http://127.0.0.1:8000
-          curl -fsS $base/api/health
+          curl -fsS $base/api/health | grep -q '"demo":true'
           curl -fsS $base/ | grep -q '<div id="root">'
           curl -fsS $base/books/1 | grep -q '<div id="root">'
           # ログインしていなければ 401
@@ -125,7 +133,14 @@ jobs:
           # ログインすれば使える
           curl -fsS -c cookies.txt -H 'X-Requested-With: BookKeeper' -H 'Content-Type: application/json' \
             -d "{\"username\":\"ci\",\"password\":\"$CI_PASSWORD\"}" $base/api/auth/login
-          curl -fsS -b cookies.txt $base/api/books
+          # デモ環境なので、サンプルの本 8 冊が入っている
+          test "$(count_books)" = 8
+          # 本を足しても、再起動すると初期化される
+          curl -fsS -b cookies.txt -H 'X-Requested-With: BookKeeper' -H 'Content-Type: application/json'             -d '{"title":"CI で足した本"}' $base/api/books > /dev/null
+          test "$(count_books)" = 9
+          docker restart bookkeeper
+          wait_healthy
+          test "$(count_books)" = 8
           # root ではないユーザーで動いているか
           test "$(docker exec bookkeeper id -u)" = 10001
       - name: 失敗したときのログ

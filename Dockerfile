@@ -64,5 +64,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
 
 # DB のテーブルを最新にしてから起動する。開発用と違い、--reload は付けない。
+# DEMO_RESET_ON_START=true のとき（公開しているデモ環境）だけ、起動のたびにデータを
+# サンプルに戻す（app/demo_reset.py。設定がなければ何もしない）。
 # SQLite は同時に書き込めるのが 1 つだけなので、ワーカーは 1 つにする
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1"]
+CMD ["sh", "-c", "alembic upgrade head && python -m app.demo_reset && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1"]

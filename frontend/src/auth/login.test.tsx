@@ -57,7 +57,7 @@ async function fillAndSubmit(username: string, password: string) {
 
 // afterEach の resetAllMocks で戻り値が消えるので、テストごとに設定する
 beforeEach(() => {
-  vi.mocked(fetchHealth).mockResolvedValue({ status: "ok" });
+  vi.mocked(fetchHealth).mockResolvedValue({ status: "ok", demo: false });
   vi.mocked(fetchTsundoku).mockResolvedValue([]);
   vi.mocked(fetchBooks).mockResolvedValue([]);
 });
