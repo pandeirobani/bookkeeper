@@ -33,6 +33,9 @@ describe("findLeftovers", () => {
           "ecr describe-images": ["sha256:abc"],
           "lambda list-functions": [`${STACK_NAME}-Handler`],
           "logs describe-log-groups": [`/aws/lambda/${STACK_NAME}-Handler`],
+          "s3api list-buckets": ["bookkeeperstack-maintenancebucket-abc"],
+          "route53 list-hosted-zones": ["/hostedzone/Z1"],
+          "route53 list-resource-record-sets": ["origin.example.com."],
         },
         { stack: true },
       ),
@@ -49,6 +52,8 @@ describe("findLeftovers", () => {
       "ECR のイメージ",
       "Lambda 関数",
       "ロググループ",
+      "S3 バケット",
+      "DNS レコード",
     ]);
     // 同じパブリック IPv4 は 1 回だけ数える
     expect(leftovers.filter((l) => l.kind === "パブリック IPv4").map((l) => l.id)).toEqual([

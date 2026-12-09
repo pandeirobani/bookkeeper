@@ -5,8 +5,8 @@
  *
  * - AWS CLI を読み取り専用のプロファイル（bookkeeper-dev-readonly）で呼ぶ。書き込みはしない
  * - 残り物が見つかったら終了コード 1、なければ 0 で終わる
- * - bootstrap のもの（CDKToolkit スタック・S3・ECR のリポジトリ）と、
- *   最初からある既定の VPC は、残っていてよいものとして数えない
+ * - bootstrap のもの（CDKToolkit スタック・S3・ECR のリポジトリ）、最初からある既定の VPC、
+ *   続けて使うドメインのホストゾーンは、残っていてよいものとして数えない
  */
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -173,6 +173,38 @@ export function findLeftovers(aws: AwsCli): Leftover[] {
       id: name,
       note: "容量で料金。cdk destroy では消えない",
     });
+  }
+
+  // 止めている間のページを置く S3 バケット（名前はスタックの名前の小文字で始まる）
+  const buckets = aws([
+    "s3api",
+    "list-buckets",
+    "--query",
+    `Buckets[?starts_with(Name, '${STACK_NAME.toLowerCase()}-')].Name`,
+  ]) as string[];
+  for (const name of buckets) {
+    leftovers.push({ kind: "S3 バケット", id: name, note: "容量で料金。消し忘れの印" });
+  }
+
+  // EC2 が起動のたびに書き込む origin.<ドメイン> の A レコード。CloudFormation の外で作るので、
+  // cdk destroy では消えない。ホストゾーンとドメインは続けて使うので数えない
+  const zoneIds = aws(["route53", "list-hosted-zones", "--query", "HostedZones[].Id"]) as string[];
+  for (const zoneId of zoneIds) {
+    const records = aws([
+      "route53",
+      "list-resource-record-sets",
+      "--hosted-zone-id",
+      zoneId,
+      "--query",
+      "ResourceRecordSets[?Type=='A' && starts_with(Name, 'origin.')].Name",
+    ]) as string[];
+    for (const name of records) {
+      leftovers.push({
+        kind: "DNS レコード",
+        id: name,
+        note: "もう使わない IP を指したまま。ほかの人がその IP を使うことがある",
+      });
+    }
   }
 
   return leftovers;
