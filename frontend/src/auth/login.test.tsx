@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import App from "../App.tsx";
 import { fetchMe, login, logout, type MeResponse } from "../api/auth.ts";
@@ -55,15 +55,14 @@ async function fillAndSubmit(username: string, password: string) {
   await user.click(screen.getByRole("button", { name: "ログイン" }));
 }
 
-// afterEach の resetAllMocks で戻り値が消えるので、テストごとに設定する
+// 前のテストの設定を消してから、テストごとに設定し直す。
+// afterEach で消すと、画面の後片付け（アンマウント）より先に消え、その間に動いた
+// 画面が、戻り値のない偽物の API を呼んで失敗することがある
 beforeEach(() => {
+  vi.resetAllMocks();
   vi.mocked(fetchHealth).mockResolvedValue({ status: "ok", demo: false });
   vi.mocked(fetchTsundoku).mockResolvedValue([]);
   vi.mocked(fetchBooks).mockResolvedValue([]);
-});
-
-afterEach(() => {
-  vi.resetAllMocks();
 });
 
 describe("ログイン機能が無効な環境（手元）", () => {
