@@ -2,3 +2,5 @@ node_modules
 # cdk synth の出力（CloudFormation のテンプレート）
 cdk.out
 .cdk.staging
+# AZ の問い合わせの結果。AZ はスタックで明示しているので使わない（使うと CI で AWS に問い合わせずに済むが、アカウント ID が入る）
+cdk.context.json
