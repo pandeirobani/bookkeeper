@@ -206,7 +206,8 @@ AWS のリソースは、コンソールで手作業では作らず、[infra/](.
 - IMDSv2 が必須、EBS が暗号化されている
 - EC2 の IAM ロールに SSM の権限があり、管理者の権限がない
 - コンテナのポートを EC2 の中の 127.0.0.1 にだけ出している
-- Route 53 は `_acme-challenge` の TXT レコードだけを書き換えられる。CloudFront からオリジンへは HTTPS で、秘密のヘッダーの値はテンプレートに書かない
+- Route 53 は `_acme-challenge` の TXT レコードと、`origin.<ドメイン>` の A レコードの UPSERT だけを書き換えられる。CloudFront からオリジンへは HTTPS で、秘密のヘッダーの値はテンプレートに書かない
+- EventBridge Scheduler のロールは、この EC2 1 台の起動と停止だけができる。止めている間のページの S3 は公開しない
 
 構成と手順は [aws.md](aws.md) を参照。
 

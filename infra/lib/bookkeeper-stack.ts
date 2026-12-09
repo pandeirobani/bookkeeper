@@ -5,6 +5,9 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as route53 from "aws-cdk-lib/aws-route53";
+import * as s3 from "aws-cdk-lib/aws-s3";
+import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
+import * as scheduler from "aws-cdk-lib/aws-scheduler";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import * as cdk from "aws-cdk-lib/core";
 import type { Construct } from "constructs";
@@ -53,6 +56,21 @@ export const APP_PARAMETERS = [
 const APP_ENV_DIR = "/run/bookkeeper";
 const APP_ENV_FILE = `${APP_ENV_DIR}/app.env`;
 
+/**
+ * EC2 を動かす時間（日本時間）。平日 8:00〜20:00 に公開し、夜と土日は止めて料金を抑える。
+ * 起動は、コンテナが立ち上がるまでの時間を見込んで 10 分早くする
+ */
+export const SCHEDULE_TIMEZONE = "Asia/Tokyo";
+export const START_SCHEDULE = "cron(50 7 ? * MON-FRI *)";
+export const STOP_SCHEDULE = "cron(0 20 ? * MON-FRI *)";
+
+/** 止めている間に CloudFront が返すページ（infra/maintenance/。S3 の maintenance/ に置く） */
+export const MAINTENANCE_PAGE = "/maintenance/index.html";
+const MAINTENANCE_DIR = path.join(import.meta.dirname, "..", "maintenance");
+
+/** 起動のたびに、自分のパブリック IP を Route 53 に書き込むスクリプト */
+const UPDATE_DNS_SCRIPT = "/usr/local/bin/update-origin-dns";
+
 /** Let's Encrypt の証明書を取る certbot を入れる場所 */
 const CERTBOT = "/opt/certbot/bin/certbot";
 
@@ -81,6 +99,9 @@ export interface BookkeeperStackProps extends cdk.StackProps {
  *   オリジンに、信頼できる認証局の証明書を求める）。所有の証明は Route 53 の DNS で行う
  * - 他人の CloudFront も同じアドレスから来るので、秘密のヘッダーをアプリで確かめる
  * - ログインの設定と秘密のヘッダーの値は、起動時に SSM パラメータストアから読む
+ * - EventBridge Scheduler で、平日の夜と土日は EC2 を止める。止めるとパブリック IP が変わるので、
+ *   EC2 が起動のたびに origin.<ドメイン> の A レコードを書き換える。止めている間は、
+ *   CloudFront が S3 に置いたページを返す
  */
 export class BookkeeperStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: BookkeeperStackProps) {
@@ -129,11 +150,61 @@ export class BookkeeperStack extends cdk.Stack {
       "}",
     ].join("\n");
 
+    // 起動のたびに、IMDSv2 から自分のパブリック IP を読み、origin.<ドメイン> の A レコードに書き込む。
+    // 止めて起動するとパブリック IP が変わるため（Elastic IP は止めている間も料金がかかるので使わない）
+    const changeBatch = JSON.stringify({
+      Changes: [
+        {
+          Action: "UPSERT",
+          ResourceRecordSet: {
+            Name: originDomainName,
+            Type: "A",
+            TTL: 60,
+            ResourceRecords: [{ Value: "IP_ADDRESS" }],
+          },
+        },
+      ],
+    }).replace("IP_ADDRESS", "'\"$IP\"'");
+    const updateDnsScript = [
+      "#!/bin/bash",
+      "set -euo pipefail",
+      'TOKEN=$(curl -sSf -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 60")',
+      'IP=$(curl -sSf -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)',
+      `aws route53 change-resource-record-sets --region ${this.region} --hosted-zone-id ${props.site.hostedZoneId} --change-batch '${changeBatch}'`,
+    ].join("\n");
+
     const userData = ec2.UserData.forLinux();
     userData.addCommands(
       "set -euo pipefail",
       "dnf install -y docker nginx python3",
       "systemctl enable --now docker",
+
+      // origin.<ドメイン> を自分の IP に向ける。起動のたびに動くよう systemd のサービスにする
+      `cat > ${UPDATE_DNS_SCRIPT} <<'EOF'`,
+      updateDnsScript,
+      "EOF",
+      `chmod 755 ${UPDATE_DNS_SCRIPT}`,
+      "cat > /etc/systemd/system/update-origin-dns.service <<'EOF'",
+      "[Unit]",
+      "Wants=network-online.target",
+      "After=network-online.target",
+      "[Service]",
+      "Type=oneshot",
+      `ExecStart=${UPDATE_DNS_SCRIPT}`,
+      "Restart=on-failure",
+      "RestartSec=10",
+      "[Install]",
+      "WantedBy=multi-user.target",
+      "EOF",
+      // 10 分ごとにも書き直す。レコードが消されたり変えられたりしても、自分で直す（書き換えは無料）
+      "cat > /etc/systemd/system/update-origin-dns.timer <<'EOF'",
+      "[Timer]",
+      "OnUnitActiveSec=10min",
+      "[Install]",
+      "WantedBy=timers.target",
+      "EOF",
+      "systemctl daemon-reload",
+      "systemctl enable --now update-origin-dns.service update-origin-dns.timer",
 
       // Let's Encrypt の証明書を取る。所有の証明は Route 53 に TXT レコードを書いて行う（DNS-01）。
       // 80 番を開けずに済む。certbot は公式の手順どおり Python の仮想環境に入れる
@@ -256,6 +327,20 @@ export class BookkeeperStack extends cdk.Stack {
         },
       }),
     );
+    // 起動のたびに、origin.<ドメイン> の A レコードだけを書き換えられる
+    instance.role.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        actions: ["route53:ChangeResourceRecordSets"],
+        resources: [hostedZone.hostedZoneArn],
+        conditions: {
+          "ForAllValues:StringEquals": {
+            "route53:ChangeResourceRecordSetsNormalizedRecordNames": [originDomainName],
+            "route53:ChangeResourceRecordSetsRecordTypes": ["A"],
+            "route53:ChangeResourceRecordSetsActions": ["UPSERT"],
+          },
+        },
+      }),
+    );
     instance.role.addToPrincipalPolicy(
       new iam.PolicyStatement({
         // certbot がホストゾーンを探し、変更が反映されたかを確かめるため
@@ -264,17 +349,15 @@ export class BookkeeperStack extends cdk.Stack {
       }),
     );
 
-    // CloudFront が EC2 につなぐときの名前
-    new route53.ARecord(this, "OriginRecord", {
-      zone: hostedZone,
-      recordName: originDomainName,
-      target: route53.RecordTarget.fromIpAddresses(instance.instancePublicIp),
-      ttl: cdk.Duration.minutes(1),
-    });
+    // origin.<ドメイン> の A レコードは CDK では作らない。EC2 が起動のたびに書き換えるので、
+    // CloudFormation の記録と実物がずれるため（cdk destroy の後に残る。docs/aws.md）
 
     const origin = new origins.HttpOrigin(originDomainName, {
       protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
       originSslProtocols: [cloudfront.OriginSslPolicy.TLS_V1_2],
+      // 止めている間は IP に届かない。待ち時間を短くして、早く「公開時間外」のページを返す
+      connectionTimeout: cdk.Duration.seconds(5),
+      connectionAttempts: 2,
       customHeaders: {
         // 値はデプロイのときに SSM パラメータストアから読む（テンプレートには名前だけが残る）
         [ORIGIN_VERIFY_HEADER]: ssm.StringParameter.valueForStringParameter(
@@ -299,15 +382,46 @@ export class BookkeeperStack extends cdk.Stack {
       ),
     });
 
+    // 止めている間のページ。S3 は公開せず、CloudFront からだけ読める（OAC）
+    const maintenanceBucket = new s3.Bucket(this, "MaintenanceBucket", {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      autoDeleteObjects: true,
+    });
+    new s3deploy.BucketDeployment(this, "MaintenancePage", {
+      sources: [s3deploy.Source.asset(MAINTENANCE_DIR)],
+      destinationBucket: maintenanceBucket,
+      destinationKeyPrefix: "maintenance/",
+    });
+    const maintenanceOrigin = origins.S3BucketOrigin.withOriginAccessControl(maintenanceBucket);
+
+    // 画面のファイルのキャッシュ。最小 TTL を 0 にして、アプリの Cache-Control に従わせる。
+    // AWS 管理の CachingOptimized は最小 TTL が 1 秒で、no-store でも CloudFront にキャッシュが残り、
+    // EC2 を止めている間にその古い index.html を返してしまう。
+    // AWS 管理の UseOriginCacheControlHeaders は Host をキーに含めて渡すので使わない
+    const frontendCachePolicy = new cloudfront.CachePolicy(this, "FrontendCache", {
+      comment: "BookKeeper: follow the origin Cache-Control",
+      minTtl: cdk.Duration.seconds(0),
+      defaultTtl: cdk.Duration.seconds(0),
+      maxTtl: cdk.Duration.days(365),
+      enableAcceptEncodingGzip: true,
+      enableAcceptEncodingBrotli: true,
+      cookieBehavior: cloudfront.CacheCookieBehavior.none(),
+      headerBehavior: cloudfront.CacheHeaderBehavior.none(),
+      queryStringBehavior: cloudfront.CacheQueryStringBehavior.none(),
+    });
+
     const distribution = new cloudfront.Distribution(this, "Distribution", {
       comment: "BookKeeper",
-      // 画面のファイル。ファイル名に内容のハッシュが入る assets/ は長く、index.html は毎回確かめる
+      // 画面のファイル。ファイル名に内容のハッシュが入る assets/ は長く、index.html はキャッシュしない
       // （どちらもアプリが Cache-Control で指定している。backend/app/frontend.py）
       defaultBehavior: {
         origin,
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
-        cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        cachePolicy: frontendCachePolicy,
         responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
       },
       additionalBehaviors: {
@@ -319,11 +433,62 @@ export class BookkeeperStack extends cdk.Stack {
           originRequestPolicy: apiOriginRequestPolicy,
           responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
         },
+        "/maintenance/*": {
+          origin: maintenanceOrigin,
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+          cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+          responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        },
       },
+      // EC2 に届かない（止めている）ときは「公開時間外」のページを返す。
+      // 起動したらすぐ戻るよう、このエラーはほとんどキャッシュしない
+      errorResponses: [502, 503, 504].map((httpStatus) => ({
+        httpStatus,
+        responseHttpStatus: 503,
+        responsePagePath: MAINTENANCE_PAGE,
+        ttl: cdk.Duration.seconds(10),
+      })),
       // 日本を含む地域の拠点だけを使う
       priceClass: cloudfront.PriceClass.PRICE_CLASS_200,
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
     });
+
+    // EventBridge Scheduler で、決まった時刻に EC2 を起動する・止める。
+    // Scheduler に渡すロールは、この EC2 1 台の起動と停止だけができる
+    const schedulerRole = new iam.Role(this, "SchedulerRole", {
+      assumedBy: new iam.ServicePrincipal("scheduler.amazonaws.com", {
+        conditions: { StringEquals: { "aws:SourceAccount": this.account } },
+      }),
+    });
+    const instanceArn = this.formatArn({
+      service: "ec2",
+      resource: "instance",
+      resourceName: instance.instanceId,
+    });
+    schedulerRole.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        actions: ["ec2:StartInstances", "ec2:StopInstances"],
+        resources: [instanceArn],
+      }),
+    );
+    const schedules = [
+      { id: "StartSchedule", action: "startInstances", expression: START_SCHEDULE },
+      { id: "StopSchedule", action: "stopInstances", expression: STOP_SCHEDULE },
+    ];
+    for (const { id, action, expression } of schedules) {
+      new scheduler.CfnSchedule(this, id, {
+        scheduleExpression: expression,
+        scheduleExpressionTimezone: SCHEDULE_TIMEZONE,
+        flexibleTimeWindow: { mode: "OFF" },
+        target: {
+          arn: `arn:${this.partition}:scheduler:::aws-sdk:ec2:${action}`,
+          roleArn: schedulerRole.roleArn,
+          input: JSON.stringify({ InstanceIds: [instance.instanceId] }),
+          retryPolicy: { maximumRetryAttempts: 3 },
+        },
+      });
+    }
 
     new cdk.CfnOutput(this, "Url", { value: `https://${distribution.distributionDomainName}` });
     new cdk.CfnOutput(this, "InstanceId", { value: instance.instanceId });

@@ -2,7 +2,7 @@
 
 BookKeeper を AWS の EC2 で動かし、CloudFront で HTTPS にして公開する手順と、構成の判断をまとめる。構成は [infra/](../infra/) の CDK（TypeScript）で書いている。仕組み（permissions・IAM・SCP など）は [harness.md](harness.md) を参照。
 
-利用者は `https://xxxx.cloudfront.net` で開き、ログイン（[auth.md](auth.md)）して使う。
+利用者は `https://xxxx.cloudfront.net` で開き、ログイン（[auth.md](auth.md)）して使う。公開するのは**平日 8:00〜20:00（日本時間）**だけで、夜と土日は EC2 を止めて料金を抑える。止めている間は「公開時間外」のページを出す。
 
 ## 構成
 
@@ -16,7 +16,9 @@ BookKeeper を AWS の EC2 で動かし、CloudFront で HTTPS にして公開�
  │   └ Docker のコンテナ：EC2 の中の 127.0.0.1:8000                    │
  │  セキュリティグループ：CloudFront のアドレスからの 443 番だけ        │
  └────────────────────────────────────────────┘
-Route 53：origin.<ドメイン> → EC2 のパブリック IP
+Route 53：origin.<ドメイン> → EC2 のパブリック IP（EC2 が起動のたびに書き込む）
+EventBridge Scheduler：平日 7:50 に起動、20:00 に停止
+S3：止めている間のページ（CloudFront からだけ読める）
 ```
 
 | 判断 | 理由 |
@@ -29,6 +31,12 @@ Route 53：origin.<ドメイン> → EC2 のパブリック IP
 | VPC オリジン（EC2 をプライベートサブネットに置く）は使わない | いちばん安全な形だが、プライベートサブネットから ECR・SSM・openBD に出るために NAT か VPC エンドポイントが要り、月 45 ドル以上かかる |
 | `/api/*` はキャッシュしない | ログインの Cookie と、利用者の IP（`CloudFront-Viewer-Address`）、CSRF 対策のヘッダーをオリジンに渡す。Host は渡さない（渡すと、オリジンの証明書を cloudfront.net の名前で確かめることになる） |
 | セキュリティヘッダー | CloudFront の管理ポリシー（SecurityHeadersPolicy）で HSTS などを付ける |
+| 夜と土日は EC2 を止める（EventBridge Scheduler） | EC2 とパブリック IPv4 は動いている時間で料金がかかる。使われにくい時間に止めると、月 約 11.6 ドルが約 4.2 ドルになる。Scheduler のロールは、この EC2 1 台の起動と停止だけができる。祝日は考えない |
+| Elastic IP（固定の IP）を使わない | 止めている間も料金がかかる。代わりに、EC2 が起動のたびに IMDSv2 から自分のパブリック IP を読み、`origin.<ドメイン>` の A レコードを書き換える（systemd のサービス。10 分ごとにも書き直す）。EC2 のロールが書き換えられるのは、この A レコードの UPSERT だけ |
+| A レコードは CloudFormation で管理しない | 起動のたびに IP が変わり、CloudFormation の記録と実物がずれるため。そのため `cdk destroy` では消えない（下の「消す」） |
+| 止めている間のページは S3 に置き、CloudFront のエラーページにする | オリジンに届かない（502・503・504）ときに返す。S3 は公開せず、CloudFront からだけ読める（OAC）。起動したらすぐ戻るよう、エラーは 10 秒しかキャッシュしない。オリジンへの接続の待ち時間も短くしている（5 秒 × 2 回） |
+| 画面の入口（`index.html`）は `no-store` にする | `no-cache`（使う前に毎回確かめる）だと、止めている間に CloudFront が確かめられず、キャッシュの古い画面を返す（`RefreshHit`）。その画面は API で失敗し、「公開時間外」のページが出ない。あわせて、画面のキャッシュポリシーは最小 TTL を 0 にした自分のものを使う。AWS 管理の CachingOptimized は最小 TTL が 1 秒で、最小 TTL が 0 より大きいと `no-store` でもキャッシュされる（AWS 管理の UseOriginCacheControlHeaders は Host をキーに含めて渡すので使わない）。CloudFront は圧縮あり・なしを別々にキャッシュするので、確かめるときはブラウザと同じ `Accept-Encoding` を付ける |
+| 画面を開いたまま止まったとき | API が 503 と HTML を返すので、画面に「公開時間外です（平日 8:00〜20:00）」と出す（`frontend/src/api/client.ts`） |
 | NAT ゲートウェイを使わない | 時間あたりの料金が高い（月 30 ドル以上）。EC2 をパブリックサブネットに置き、パブリック IPv4 で外（ECR・SSM・openBD）に出る |
 | VPC エンドポイントを使わない | ECR と SSM で 4 つ以上必要で、パブリック IPv4 より高い。また openBD（AWS の外）には届かない |
 | SSH のポートは開けない | 人は SSM の Session Manager でつなぐ |
@@ -36,7 +44,7 @@ Route 53：origin.<ドメイン> → EC2 のパブリック IP
 | コンテナのポートは EC2 の中の 127.0.0.1 にだけ出す | 外からは nginx（HTTPS）を通らないと届かない |
 | t4g（ARM・Graviton） | 同じ性能の x86 より安い。nano（0.5GB）では Docker と Python に足りない恐れがあるので micro |
 | IMDSv2 必須、EBS 暗号化 | EC2 の基本のセキュリティ設定 |
-| EC2 の IAM ロールは最小限 | Session Manager の接続に要る 5 つの操作、bootstrap の ECR リポジトリからのイメージの取得、起動時に読むパラメータの読み取り、証明書のための TXT レコードの書き換えだけ。AWS 管理の AmazonSSMManagedInstanceCore は、`ssm:GetParameter` をすべてのパラメータに許可していて広すぎるので使わない |
+| EC2 の IAM ロールは最小限 | Session Manager の接続に要る 5 つの操作、bootstrap の ECR リポジトリからのイメージの取得、起動時に読むパラメータの読み取り、証明書のための TXT レコードと `origin.<ドメイン>` の A レコードの書き換えだけ。AWS 管理の AmazonSSMManagedInstanceCore は、`ssm:GetParameter` をすべてのパラメータに許可していて広すぎるので使わない |
 | ログインの設定は SSM パラメータストアに置く | 下の「ログインの設定」を参照 |
 | AZ を明示する（ap-northeast-1a） | 省くと `cdk synth` のたびに AZ の一覧を AWS に問い合わせ、CI で失敗する |
 
@@ -66,20 +74,22 @@ x86 の PC で ARM 用にビルドすると、Docker のエミュレーション
 
 ## 料金（東京、2026-12 に公式で確認）
 
-| もの | 単価 | 24 時間ずっと動かすと（月） |
+| もの | 単価 | 平日 8〜20 時だけ動かすと（月） |
 |---|---|---|
-| EC2 t4g.micro | 0.0108 ドル/時 | 約 7.9 ドル |
-| パブリック IPv4 | 0.005 ドル/時 | 約 3.7 ドル |
-| EBS gp3 8GB | — | 1 ドル前後 |
+| EC2 t4g.micro | 0.0108 ドル/時 | 約 2.9 ドル（ずっと動かすと 7.9 ドル） |
+| パブリック IPv4 | 0.005 ドル/時。止めている間は IP を手放すのでかからない | 約 1.3 ドル（ずっと動かすと 3.7 ドル） |
+| EBS gp3 8GB | 止めている間もかかる | 1 ドル前後 |
 | SSM Session Manager | EC2 なら追加料金なし | 0 |
 | SSM パラメータストア（標準のパラメータ） | 保存も、通常の頻度の API の呼び出しも追加料金なし | 0 |
 | KMS の `aws/ssm` の鍵 | 鍵は無料。リクエストは月 20,000 件まで無料枠（起動時に数件） | 0 |
 | CloudFront（従量課金） | 無料枠：月 1TB の転送、1,000 万リクエスト | 0 |
 | Route 53 のホストゾーン | 0.50 ドル/月（日割りにならない） | 0.5 ドル |
 | Let's Encrypt | 無料 | 0 |
+| EventBridge Scheduler | 月 1,400 万回まで無料枠（使うのは月 40 回ほど） | 0 |
+| S3（止めている間のページ） | 保存は 1GB あたり月 0.025 ドル、GET は 1 万回あたり 0.0037 ドル。数 KB の HTML 1 つ。S3 から CloudFront への転送は無料 | 0.01 ドル未満 |
 | ドメイン | TLD による。年額をカードで支払う（クレジットは使えない） | — |
 
-ずっと動かすと月 13 ドル前後。公開する間は予算を上げ、夜と土日は EC2 を止めて抑える予定（フェーズ4の 4-4b）。
+合計は月 約 5.5 ドルと、別にドメインの年額。動いている時間は週 約 61 時間（平日 7:50〜20:00）で、月 約 264 時間として計算した。
 
 ## 手順
 
@@ -126,6 +136,30 @@ IAM やセキュリティグループを広げる変更があると、CDK が `D
 
 EC2 を作り直すたびに、Let's Encrypt の証明書を取り直す。Let's Encrypt には、同じ名前の証明書は 1 週間に 5 回までという制限がある。作り直しが続くときは気を付ける。
 
+### CloudFront のキャッシュを消す
+
+画面のキャッシュの設定を変えたあとなど、CloudFront に残った古いものを消したいときに使う。月 1,000 パスまで無料（`/*` は 1 パスと数える）。`<DistributionId>` は CloudFront のコンソールか `aws cloudfront list-distributions` で調べる。
+
+```powershell
+aws cloudfront create-invalidation --distribution-id <DistributionId> --paths "/*" --profile bookkeeper-dev
+```
+
+### 動かす時間
+
+EventBridge Scheduler が、平日 7:50 に EC2 を起動し、20:00 に止める。時刻は `infra/lib/bookkeeper-stack.ts` の `START_SCHEDULE`・`STOP_SCHEDULE` で変える。
+
+起動すると、EC2 が `origin.<ドメイン>` の A レコードを新しい IP に書き換え、コンテナ・nginx・証明書の更新のタイマーも自動で動き出す。開けるようになるまで数分かかる（予約を 7:50 にしているのはそのため）。データ（SQLite）は EBS のボリュームにあるので、止めても消えない。
+
+時間外に使いたいときや、止める・起動するを試すときは、人が手で起動・停止する。手で起動したものは、次の 20:00（平日）に止まる。
+
+```powershell
+aws ec2 start-instances --instance-ids <InstanceId> --profile bookkeeper-dev
+```
+
+```powershell
+aws ec2 stop-instances --instance-ids <InstanceId> --profile bookkeeper-dev
+```
+
 ### 開く
 
 `cdk deploy` は EC2 を作った時点で終わるが、中ではその後も数分、証明書の取得、Docker のインストール、イメージの取得、コンテナの起動が続く。少し待ってから、`cdk deploy` の最後に出る `Url`（`https://xxxx.cloudfront.net`）を開いて、ログインする。
@@ -147,7 +181,8 @@ npx cdk destroy --profile bookkeeper-dev
 `cdk destroy` が消すのは CloudFormation が管理しているものだけ。次のものは残るので、別に消す。
 
 - bootstrap の ECR リポジトリに置いたイメージ（`aws ecr batch-delete-image`）
-- VPC の既定のセキュリティグループを空にする Lambda のロググループ（`/aws/lambda/BookkeeperStack-CustomVpcRestrictDefaultSG...`、`aws logs delete-log-group`）
+- `BookkeeperStack` の Lambda のロググループ（`/aws/lambda/BookkeeperStack-...`、`aws logs delete-log-group`）。VPC の既定のセキュリティグループを空にするもの、S3 にページを置くもの、S3 を空にするもの
+- `origin.<ドメイン>` の A レコード。もう使わない IP を指したままになり、その IP がほかの人に渡ると、ドメインの名前でその人のサーバーにつながってしまう。Route 53 のコンソールの、ホストゾーンのレコードの一覧から消す
 
 消したあと、残り物がないかを確かめる。
 
@@ -161,6 +196,7 @@ npm run check:leftovers
 - `BookkeeperStack` のスタック、EC2、パブリック IPv4（Elastic IP を含む）、NAT ゲートウェイ
 - EBS ボリューム、EBS スナップショット、既定でない VPC
 - bootstrap の ECR リポジトリのイメージ、`BookkeeperStack` の Lambda 関数とロググループ
+- 止めている間のページの S3 バケット、ホストゾーンの `origin.` で始まる A レコード
 
 bootstrap のもの（`CDKToolkit` スタック、S3 バケット、ECR のリポジトリ）、最初からある既定の VPC、SSM のパラメータ（無料で、次の deploy で使う）、ドメインとホストゾーン（続けて使う）は、残っていてよいものとして数えない。
 
