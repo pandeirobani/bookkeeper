@@ -16,6 +16,8 @@
     ]
   },
   "context": {
+    "bookkeeper:zoneName": "bookkeeperjp.com",
+    "bookkeeper:hostedZoneId": "Z03883091EOX3NH48IZTA",
     "cli-telemetry": false,
     "@aws-cdk-containers/ecs-service-extensions:enableDefaultLogDriver": true,
     "@aws-cdk/aws-apigateway:authorizerChangeDeploymentLogicalId": true,
