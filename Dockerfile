@@ -8,7 +8,10 @@
 # フロントエンドのソースは入らない（小さくし、攻撃される可能性のあるものを減らす）
 
 # --- 1. フロントエンドをビルドして、静的ファイル（dist/）にする
-FROM node:24-bookworm-slim AS frontend-build
+# できる HTML・JS・CSS は CPU の種類に関係ないので、このステージはビルドする PC の
+# CPU（$BUILDPLATFORM）のまま動かす。ARM 用のイメージを x86 の PC で作るとき、
+# エミュレーションで npm ci を動かすと 10 分以上かかるのを避ける
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS frontend-build
 WORKDIR /build
 # 依存関係だけを先に入れ、ソースの変更でこの層を作り直さないようにする
 COPY frontend/package.json frontend/package-lock.json ./

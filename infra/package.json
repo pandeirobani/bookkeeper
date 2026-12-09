@@ -10,7 +10,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "synth": "cdk synth --quiet",
-    "cdk": "cdk"
+    "cdk": "cdk",
+    "check:leftovers": "tsx scripts/check-leftovers.ts"
   },
   "dependencies": {
     "aws-cdk-lib": "^2.277.0",

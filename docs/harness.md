@@ -197,6 +197,22 @@ AWS のリソースは、コンソールで手作業では作らず、[infra/](.
 
 `npm run cdk` は、package.json の `"cdk": "cdk"` を通して CDK を動かせる。`npx cdk` だけを ask にしていたら、`npm run cdk -- deploy` で ask を通らずにデプロイできてしまう。同じことをする別の入口がないかを、柵を作るたびに確かめる。
 
+### 構成のテスト
+
+`infra/test/bookkeeper-stack.test.ts` で、柵にあたる設定を確かめている。うっかり構成を変えて柵を外すと、CI（`infra` ジョブ）が止める。
+
+- NAT ゲートウェイがない（料金）、セキュリティグループの受信ルールがない（公開しない）
+- インスタンスの種類が、組織の SCP で許可したもの
+- IMDSv2 が必須、EBS が暗号化されている
+- EC2 の IAM ロールに SSM の権限があり、管理者の権限がない
+- コンテナのポートを EC2 の中の 127.0.0.1 にだけ出している
+
+構成と手順は [aws.md](aws.md) を参照。
+
+### 残り物の確認スクリプト
+
+`npm run check:leftovers`（`infra/scripts/check-leftovers.ts`）は、中で AWS CLI を呼ぶ。コマンドの文字列は `npm run ...` なので、permissions の `aws *` の ask には当たらない。それでも安全なのは、スクリプトの中でプロファイルを `bookkeeper-dev-readonly` に固定していて、書き込みは IAM が拒否するから。permissions だけに頼らず、IAM で守る例になっている。
+
 ### cdk bootstrap
 
 `cdk bootstrap` は、CDK がデプロイに使う置き場（S3 バケット、ECR リポジトリ、IAM ロール、SSM パラメータ）を、アカウントとリージョンごとに 1 回だけ作る。`CDKToolkit` というスタックにまとまる。bookkeeper-dev の東京で、人が Admin のプロファイルで実行した。
