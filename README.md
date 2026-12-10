@@ -10,6 +10,20 @@ ISBN からの書誌情報の取得以外の機能は、インターネットに
 
 MCP サーバーとして、Claude Code から自然言語でも操作できる（[AI から使う](#ai-から使うmcp-サーバー)）。
 
+あわせて、AWS 上にデモ環境を公開している。CloudFront による HTTPS、ログイン、最小限の権限、費用を抑える運用を、CDK（コード）で構成した（[AWS での公開](#aws-での公開)）。
+
+## デモ
+
+| 項目 | 内容 |
+|---|---|
+| URL | https://d3ot0k1iko0bkb.cloudfront.net |
+| 公開時間 | 平日 8:00〜20:00（日本時間）。費用を抑えるため、時間外はサーバーを止めていて、「公開時間外」のページが出る |
+| ID | `demo` |
+| パスワード | 応募書類に記載（README には書かない） |
+
+- 登録したデータは、平日の毎朝サンプルのデータに戻る。自由に登録・変更・削除して試せる
+- ログインの失敗が続くと、しばらくログインできなくなる（パスワードの総当たり対策）
+
 ## 作った動機
 
 自分は家計簿をつける習慣はないものの、支出管理の必要性は感じていた。ただ、いきなりすべての支出を管理しようとしても長続きしない。そこで、好きな読書の支出に絞って管理することから始めようと、このアプリを作った。
@@ -86,6 +100,62 @@ npx @modelcontextprotocol/inspector@2.11.0 uv --directory backend run python -m 
 - AI にデータを変えてもらうときは、Claude Code を手動モードで使う。自動モードでも使えるが、シェルを使える AI は、MCP のツールを通らずに（シェルから直接）データを変えることがある
 - 万一、意図しない変更があったときは、[DB のバックアップ](#db-のバックアップ)から戻せる
 
+## AWS での公開
+
+### 構成
+
+```mermaid
+flowchart LR
+    user["利用者のブラウザ"] -- "HTTPS" --> cf["CloudFront<br/>xxxx.cloudfront.net"]
+    cf -- "HTTPS ＋ 秘密のヘッダー" --> nginx
+    cf -. "止めている間" .-> s3["S3<br/>公開時間外のページ"]
+    subgraph vpc["VPC（東京・パブリックサブネット）"]
+        subgraph ec2["EC2 t4g.micro"]
+            nginx["nginx<br/>Let's Encrypt の証明書"] --> app["コンテナ<br/>FastAPI ＋ React ＋ SQLite"]
+        end
+    end
+    sched["EventBridge Scheduler<br/>平日 7:50 起動・20:00 停止"] -.-> ec2
+    ec2 -. "起動時に IP を登録" .-> r53["Route 53<br/>origin.（買ったドメイン）"]
+    ssm["SSM パラメータストア<br/>ログインの設定・秘密の値"] -. "起動時に読む" .-> ec2
+```
+
+構成はすべて [infra/](infra/) の AWS CDK（TypeScript）で書き、コンソールでの手作業は使っていない。構成の柵（受信ルール、IAM の権限など）はテストで確かめ、CI で守っている。手順と判断の詳細は [docs/aws.md](docs/aws.md)。
+
+### セキュリティの設計
+
+| 対策 | 内容 |
+|---|---|
+| ログイン | パスワードは Argon2id のハッシュだけを保存する。セッションは署名付きの Cookie（`HttpOnly`・`Secure`・`SameSite=Strict`・`__Host-`）。ログインの失敗を利用者の IP ごとに数えて制限する。書き込みの API には CSRF 対策のヘッダーを求める（[docs/auth.md](docs/auth.md)） |
+| 通信の暗号化 | 利用者から CloudFront、CloudFront から EC2 の両方を HTTPS にし、パスワードが平文で流れる区間を残さない。EC2 側の証明書は Let's Encrypt で、所有の証明は DNS で行う（80 番を開けない） |
+| 直接のアクセスを防ぐ | セキュリティグループは CloudFront のアドレスからの 443 番だけを受け付ける。他人の CloudFront も同じアドレスから来るので、自分の CloudFront だけが付ける秘密のヘッダーをアプリで確かめる。SSH のポートも開けず、保守は SSM の Session Manager で行う |
+| 最小限の権限 | EC2 のロールは、イメージの取得、起動時に読むパラメータ、証明書と自分の IP のための DNS レコード 2 つだけ。起動・停止の予約のロールは、この EC2 1 台の起動と停止だけ |
+| 秘密の値 | パスワードのハッシュや鍵はリポジトリにもテンプレートにも置かず、SSM パラメータストアに置いて起動時に読む |
+| アカウントの柵 | AWS Organizations の SCP で、東京以外のリージョンと高いインスタンス・NAT ゲートウェイを禁止している |
+
+公開前に、直接のアクセスが拒否されること、試行回数の制限、セキュリティヘッダー、秘密の値が履歴にないこと、依存ライブラリの脆弱性などを点検した（[docs/aws.md の「公開前の点検」](docs/aws.md#公開前の点検2026-12-10)）。
+
+### 費用と運用の判断
+
+- **平日の日中だけ動かす**：EventBridge Scheduler で夜と土日は EC2 を止め、月 約 11.6 ドルの EC2 とパブリック IPv4 の料金を約 4.2 ドルに抑えた。全体で月 約 5.5 ドル（ほかにドメインの年額）
+- **固定の IP（Elastic IP）を使わない**：止めている間も料金がかかるため。代わりに、EC2 が起動のたびに自分の IP を Route 53 に書き込む
+- **NAT ゲートウェイ・ロードバランサーを使わない**：小さなデモには料金に見合わない。EC2 をパブリックサブネットに置き、受信をセキュリティグループで絞った
+- **デモのデータは毎朝初期化する**：コンテナの起動のたびにサンプルのデータに戻す。EC2 は毎朝起動するので、新しい仕組みや料金を足さずに済んだ
+
+### SQLite を選んだ理由と、利用者が増えたときの道筋
+
+デモは EC2 1 台で、同時に使う人はわずか、データは毎朝初期化する。この規模では、データベースのサーバー（RDS）を足しても利点が小さく、費用と管理の手間が増えるので、SQLite のままにした。
+
+利用者が増えて本番として運用するなら、次の順に変える。
+
+1. DB を RDS（PostgreSQL）に移し、自動バックアップとマルチ AZ にする。DB は SQLAlchemy と Alembic で扱っているので、移しやすい
+2. アプリを複数の EC2（またはコンテナのサービス）で動かし、ALB と Auto Scaling で負荷を分ける。ログインの試行回数の記録はメモリにあるので、共有の場所に移す
+3. 利用者向けに独自ドメインと ACM の証明書を使う（下の制約がなくなる）
+
+### 既知の制約
+
+- 利用者と CloudFront の間で、古い TLS（1.0・1.1）も受け付ける。CloudFront の既定のドメインでは変えられず、独自ドメインに必要な us-east-1 の証明書は、組織の SCP（東京以外を禁止）とぶつかるため。今のブラウザは TLS 1.2 以上でつなぐ
+- 公開は平日の日中だけ
+
 ## 技術スタック
 
 | 分類 | 使用技術 |
@@ -96,6 +166,8 @@ npx @modelcontextprotocol/inspector@2.11.0 uv --directory backend run python -m 
 | テスト | pytest / Vitest / Testing Library |
 | 静的解析・整形 | Ruff / ESLint / Prettier / TypeScript（型チェック） |
 | 環境 | Docker Compose / uv / npm |
+| インフラ | AWS（CloudFront / EC2 / Route 53 / EventBridge Scheduler / S3 / SSM / IAM / Organizations）/ AWS CDK（TypeScript）/ nginx / Let's Encrypt |
+| CI | GitHub Actions |
 
 - 外部の CSS フレームワーク・フォント・CDN は使わず、ローカルだけで完結させている
 - データ取得のライブラリは使わず、`fetch` の薄いラッパーとカスタムフックで実装している
@@ -269,6 +341,8 @@ docker compose exec frontend npm test -- --run
 - 開発には Claude Code を使った。プロジェクトのルールを [CLAUDE.md](CLAUDE.md) にまとめ、実装の前に作業計画を出させて承認してから実装する、テストを必ず書かせる、などの進め方をとった
 - 仕様や設計の判断は自分が行った
 - 開発は小さな単位で進め、コミット前に自分でコードを読んだ。理解できない実装は、Claude Code に解説させた上でネット検索・書籍を使い間違いがないか調べた
+- AI に任せる範囲を、ルールの文章だけでなく仕組みで縛った（ハーネス）。ファイルを書き換えたら自動で整形する、コミットの前に静的解析を通す（hooks）、CI が通らないと main にマージできない、AWS は読み取り専用の権限でだけ触らせ、作成・変更・削除は人が行う（permissions と IAM）。仕組みと理由は [docs/harness.md](docs/harness.md)
+- AWS は初めて本格的に扱った。サービスを選ぶたびに、料金を公式のページで確かめ、可用性・費用・セキュリティの観点で判断した
 - MCP サーバーは、初めて扱う技術だったので、ツールとテストを自分で書き、Claude Code にレビューさせる形で、実装を通して学んだ。学んだことと設計の判断は [docs/mcp.md](docs/mcp.md) にまとめた
 
 ## ドキュメント
@@ -281,6 +355,9 @@ docker compose exec frontend npm test -- --run
 | [docs/openbd.md](docs/openbd.md) | openBD の調査記録と、応答の変換の規則 |
 | [docs/isbn.md](docs/isbn.md) | ISBN の扱いとチェックディジット |
 | [docs/mcp.md](docs/mcp.md) | MCP サーバーの設計の判断と、実装しながら学んだこと |
+| [docs/auth.md](docs/auth.md) | 公開する環境でのログインの仕組み |
+| [docs/aws.md](docs/aws.md) | AWS の構成・料金・作る／消す手順・公開前の点検 |
+| [docs/harness.md](docs/harness.md) | hooks・CI・permissions・IAM など、AI を仕組みで縛る工夫 |
 
 ## 今後やりたいこと
 
@@ -288,6 +365,8 @@ docker compose exec frontend npm test -- --run
 - レシートの写真から購入日・金額・店名を読み取り、購入記録の下書きを作れるようにしたい。ISBN のない本は、表紙の写真から書名・著者を読み取りたい。読み取った結果は、利用者が確かめてから保存する
 - 集計の数字と読書メモから、月ごとの読書と支出の振り返りを文章にしたい
 - MCP からも本を登録できるようにしたい。AI が書誌情報や金額を間違えても気づけるよう、保存する前に利用者が確かめられる形を考えたい
+
+- 利用者向けに独自ドメインを付け、TLS の最低バージョンを上げたい（SCP の例外の設計を含めて）
 
 ## ライセンス
 
