@@ -124,8 +124,26 @@ class TestSessionToken:
 
     def test_書き換えたトークンは拒否(self, settings: AuthSettings) -> None:
         token = create_session_token(settings)
-        tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
-        assert read_session_token(settings, tampered) is None
+        # 署名の最初の文字を変える。最後の文字は base64 の余りのビットしか
+        # 持たないことがあり、A と B のように変えても同じ署名として読まれて、
+        # まれにテストが失敗していた
+        payload, signature = token.rsplit(".", 1)
+        changed = ("A" if signature[0] != "A" else "B") + signature[1:]
+        assert read_session_token(settings, f"{payload}.{changed}") is None
+
+    def test_中身を書き換えたトークンは拒否(self, settings: AuthSettings) -> None:
+        token = create_session_token(settings)
+        # 中身（ユーザー名）だけを別の人に変え、署名はそのまま使う
+        _, timestamp, signature = token.split(".")
+        other = create_session_token(
+            AuthSettings(
+                username="attacker",
+                password_hash=settings.password_hash,
+                session_secret="x" * 32,
+                cookie_secure=True,
+            )
+        ).split(".")[0]
+        assert read_session_token(settings, f"{other}.{timestamp}.{signature}") is None
 
     def test_別の鍵で署名したトークンは拒否(self, settings: AuthSettings) -> None:
         other = AuthSettings("demo", settings.password_hash, "t" * 32)
