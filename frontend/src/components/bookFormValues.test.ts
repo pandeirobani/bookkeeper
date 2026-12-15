@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeBook } from "../test/fixtures.ts";
+import { makeAuthors, makeBook } from "../test/fixtures.ts";
 import type { IsbnLookupResult } from "../api/isbnLookup.ts";
 import {
   applyIsbnLookupResult,
@@ -89,7 +89,7 @@ describe("toBookFormValues", () => {
   });
 
   it("著者の行は、それぞれ別の key を持つ", () => {
-    const { authors } = toBookFormValues(makeBook({ authors: ["著者A", "著者B"] }));
+    const { authors } = toBookFormValues(makeBook({ authors: makeAuthors("著者A", "著者B") }));
 
     expect(new Set(authors.map((row) => row.key)).size).toBe(2);
   });

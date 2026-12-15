@@ -59,8 +59,11 @@ def test_update_book_replaces_all_fields(client: TestClient):
 
     assert response.status_code == 200
     body = response.json()
-    assert {k: v for k, v in body.items() if k not in ("id", "created_at")} == {
-        **ALL_FIELDS,
+    assert [author["name"] for author in body["authors"]] == ALL_FIELDS["authors"]
+    assert {
+        k: v for k, v in body.items() if k not in ("id", "created_at", "authors")
+    } == {
+        **{k: v for k, v in ALL_FIELDS.items() if k != "authors"},
         "disposed_on": None,
     }
 

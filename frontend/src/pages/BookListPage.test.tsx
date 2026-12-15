@@ -4,6 +4,7 @@ import { type InitialEntry, Link, MemoryRouter, useLocation, useNavigate } from 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type BookListItem, fetchBooks } from "../api/books.ts";
 import { ApiError } from "../api/client.ts";
+import { makeAuthors } from "../test/fixtures.ts";
 import BookListPage from "./BookListPage.tsx";
 
 vi.mock("../api/books.ts", () => ({
@@ -14,7 +15,7 @@ const BOOK: BookListItem = {
   id: 1,
   isbn: "9784003101018",
   title: "テスト書籍",
-  authors: ["著者A", "著者B"],
+  authors: makeAuthors("著者A", "著者B"),
   publisher: "テスト出版",
   published_date: "2024-05",
   list_price: 1980,
@@ -153,8 +154,8 @@ describe("BookListPage", () => {
 
   describe("検索", () => {
     const BOOKS: BookListItem[] = [
-      { ...BOOK, id: 1, title: "ノルウェイの森", authors: ["村上春樹"] },
-      { ...BOOK, id: 2, title: "海辺のカフカ", authors: ["村上春樹"] },
+      { ...BOOK, id: 1, title: "ノルウェイの森", authors: makeAuthors("村上春樹") },
+      { ...BOOK, id: 2, title: "海辺のカフカ", authors: makeAuthors("村上春樹") },
       { ...BOOK, id: 3, title: "Python入門", authors: [] },
     ];
 
@@ -263,9 +264,27 @@ describe("BookListPage", () => {
 
   describe("読書状態の絞り込み", () => {
     const BOOKS: BookListItem[] = [
-      { ...BOOK, id: 1, title: "未読の本", authors: ["村上春樹"], reading_status: "unread" },
-      { ...BOOK, id: 2, title: "読書中の本", authors: ["村上春樹"], reading_status: "reading" },
-      { ...BOOK, id: 3, title: "読了の本", authors: ["夏目漱石"], reading_status: "finished" },
+      {
+        ...BOOK,
+        id: 1,
+        title: "未読の本",
+        authors: makeAuthors("村上春樹"),
+        reading_status: "unread",
+      },
+      {
+        ...BOOK,
+        id: 2,
+        title: "読書中の本",
+        authors: makeAuthors("村上春樹"),
+        reading_status: "reading",
+      },
+      {
+        ...BOOK,
+        id: 3,
+        title: "読了の本",
+        authors: makeAuthors("夏目漱石"),
+        reading_status: "finished",
+      },
       { ...BOOK, id: 4, title: "読書記録のない本", authors: [], reading_status: null },
     ];
 
@@ -393,8 +412,20 @@ describe("BookListPage", () => {
 
   describe("URLが一覧画面の外から変わったとき", () => {
     const BOOKS: BookListItem[] = [
-      { ...BOOK, id: 1, title: "ノルウェイの森", authors: ["村上春樹"], reading_status: "unread" },
-      { ...BOOK, id: 2, title: "海辺のカフカ", authors: ["村上春樹"], reading_status: "reading" },
+      {
+        ...BOOK,
+        id: 1,
+        title: "ノルウェイの森",
+        authors: makeAuthors("村上春樹"),
+        reading_status: "unread",
+      },
+      {
+        ...BOOK,
+        id: 2,
+        title: "海辺のカフカ",
+        authors: makeAuthors("村上春樹"),
+        reading_status: "reading",
+      },
       { ...BOOK, id: 3, title: "Python入門", authors: [], reading_status: "finished" },
     ];
 

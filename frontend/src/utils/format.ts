@@ -1,4 +1,9 @@
 /** 著者の名前の並びを、画面に出す1つの文字列「夏目漱石、森鷗外」にする。著者がいなければ空文字 */
+/** 著者の名前だけを並び順どおりに取り出す */
+export function authorNames(authors: readonly { name: string }[]): string[] {
+  return authors.map((author) => author.name);
+}
+
 export function formatAuthors(authors: readonly string[]): string {
   return authors.join("、");
 }

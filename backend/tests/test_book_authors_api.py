@@ -24,6 +24,13 @@ def update_authors(client: TestClient, book_id: int, authors: list[str]) -> None
     assert response.status_code == 200, response.json()
 
 
+def names(book: dict[str, object]) -> list[str]:
+    """本のレスポンスの著者（ID と名前の組）から、名前だけを並べる"""
+    authors = book["authors"]
+    assert isinstance(authors, list)
+    return [author["name"] for author in authors]
+
+
 def author_names(session: Session) -> list[str]:
     """authors 表にいる著者の名前（名前の順）"""
     return list(session.scalars(select(Author.name).order_by(Author.name)))
@@ -37,28 +44,28 @@ def test_authors_are_returned_in_saved_order(client: TestClient):
 
     response = client.get(f"/api/books/{book_id}")
 
-    assert response.json()["authors"] == ["著者B", "著者A", "著者C"]
+    assert names(response.json()) == ["著者B", "著者A", "著者C"]
 
 
 def test_book_without_authors_returns_empty_list(client: TestClient):
     book_id = create_book(client, [])
 
-    assert client.get(f"/api/books/{book_id}").json()["authors"] == []
+    assert names(client.get(f"/api/books/{book_id}").json()) == []
 
 
 def test_omitted_or_null_authors_become_empty(client: TestClient):
     omitted = client.post("/api/books", json={"title": "本"})
     null = client.post("/api/books", json={"title": "本", "authors": None})
 
-    assert omitted.json()["authors"] == []
-    assert null.json()["authors"] == []
+    assert names(omitted.json()) == []
+    assert names(null.json()) == []
 
 
 def test_name_with_comma_is_kept_as_one_author(client: TestClient):
     # カンマ区切りの文字列では、1人の名前の中のカンマと人の区切りを見分けられなかった
     book_id = create_book(client, ["Martin Luther King, Jr.", "著者B"])
 
-    authors = client.get(f"/api/books/{book_id}").json()["authors"]
+    authors = names(client.get(f"/api/books/{book_id}").json())
 
     assert authors == ["Martin Luther King, Jr.", "著者B"]
 
@@ -73,7 +80,7 @@ def test_same_name_is_saved_as_one_author(client: TestClient, session: Session):
 def test_names_are_stripped(client: TestClient):
     book_id = create_book(client, ["  著者A　", "著者B"])
 
-    assert client.get(f"/api/books/{book_id}").json()["authors"] == ["著者A", "著者B"]
+    assert names(client.get(f"/api/books/{book_id}").json()) == ["著者A", "著者B"]
 
 
 # --- 更新 ---
@@ -85,7 +92,7 @@ def test_update_can_reorder_authors(client: TestClient):
 
     update_authors(client, book_id, ["著者B", "著者A"])
 
-    assert client.get(f"/api/books/{book_id}").json()["authors"] == ["著者B", "著者A"]
+    assert names(client.get(f"/api/books/{book_id}").json()) == ["著者B", "著者A"]
 
 
 def test_update_replaces_authors(client: TestClient, session: Session):
@@ -93,7 +100,7 @@ def test_update_replaces_authors(client: TestClient, session: Session):
 
     update_authors(client, book_id, ["著者C"])
 
-    assert client.get(f"/api/books/{book_id}").json()["authors"] == ["著者C"]
+    assert names(client.get(f"/api/books/{book_id}").json()) == ["著者C"]
     # どの本にもいなくなった著者は消える
     assert author_names(session) == ["著者C"]
 
@@ -115,7 +122,7 @@ def test_failed_update_keeps_authors(client: TestClient, session: Session):
     )
 
     assert response.status_code == 422
-    assert client.get(f"/api/books/{book_id}").json()["authors"] == ["著者A"]
+    assert names(client.get(f"/api/books/{book_id}").json()) == ["著者A"]
     assert author_names(session) == ["著者A"]
 
 
@@ -173,7 +180,7 @@ def test_limits_are_inclusive(client: TestClient):
 
     book_id = create_book(client, authors)
 
-    assert client.get(f"/api/books/{book_id}").json()["authors"] == authors
+    assert names(client.get(f"/api/books/{book_id}").json()) == authors
 
 
 # --- SQL の回数（N+1 にならないこと） ---

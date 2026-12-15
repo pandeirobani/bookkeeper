@@ -1,6 +1,6 @@
-import { useCallback } from "react";
+import { Fragment, type ReactNode, useCallback } from "react";
 import { Link, useParams } from "react-router";
-import { type Book, fetchBook } from "../api/books.ts";
+import { type Author, type Book, fetchBook } from "../api/books.ts";
 import { fetchPurchases } from "../api/purchases.ts";
 import BookCover from "../components/BookCover.tsx";
 import DeleteSection from "../components/DeleteSection.tsx";
@@ -12,13 +12,23 @@ import SuccessMessage from "../components/SuccessMessage.tsx";
 import { useApiData } from "../hooks/useApiData.ts";
 import { useFlashMessage } from "../hooks/useFlashMessage.ts";
 import { formatDate, formatLocalDate } from "../utils/date.ts";
-import { formatAuthors, formatYen, parseId } from "../utils/format.ts";
+import { formatYen, parseId } from "../utils/format.ts";
 import BookNotFound from "./BookNotFound.tsx";
 import styles from "./BookDetailPage.module.css";
 
+/** 著者の名前を「、」で区切って並べ、それぞれをその著者の本の一覧へのリンクにする */
+function AuthorLinks({ authors }: { authors: Author[] }) {
+  return authors.map((author, index) => (
+    <Fragment key={author.id}>
+      {index > 0 && "、"}
+      <Link to={`/authors/${author.id}`}>{author.name}</Link>
+    </Fragment>
+  ));
+}
+
 function BookInfo({ book }: { book: Book }) {
-  const items: [string, string | null][] = [
-    ["著者", book.authors.length === 0 ? null : formatAuthors(book.authors)],
+  const items: [string, ReactNode][] = [
+    ["著者", book.authors.length === 0 ? null : <AuthorLinks authors={book.authors} />],
     ["出版社", book.publisher],
     ["出版日", book.published_date],
     ["ISBN", book.isbn],

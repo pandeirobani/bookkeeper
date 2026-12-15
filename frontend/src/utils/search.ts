@@ -17,7 +17,7 @@ export function matchesBookQuery(book: Pick<Book, "title" | "authors">, query: s
   // 全角の空白も区切りにするため、正規化してから分ける
   const terms = normalize(query).split(/\s+/).filter(Boolean);
   const title = normalize(book.title);
-  const authors = book.authors.map(normalize);
+  const authors = book.authors.map((author) => normalize(author.name));
   return terms.every((term) => title.includes(term) || authors.some((name) => name.includes(term)));
 }
 

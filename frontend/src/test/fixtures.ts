@@ -1,5 +1,10 @@
-import type { Book } from "../api/books.ts";
+import type { Author, Book } from "../api/books.ts";
 import type { Purchase } from "../api/purchases.ts";
+
+/** テスト用の著者。名前の順に ID を 1, 2, … と振る */
+export function makeAuthors(...names: string[]): Author[] {
+  return names.map((name, index) => ({ id: index + 1, name }));
+}
 
 /** テスト用の書籍。全項目に値が入っている。必要な項目だけ上書きして使う */
 export function makeBook(overrides: Partial<Book> = {}): Book {
@@ -7,7 +12,7 @@ export function makeBook(overrides: Partial<Book> = {}): Book {
     id: 1,
     isbn: "9784003101018",
     title: "テスト書籍",
-    authors: ["著者A", "著者B"],
+    authors: makeAuthors("著者A", "著者B"),
     publisher: "テスト出版",
     published_date: "2024-05",
     list_price: 1980,

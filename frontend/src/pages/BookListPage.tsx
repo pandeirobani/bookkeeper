@@ -12,50 +12,14 @@ import {
   READING_STATUS_LABELS,
   type ReadingStatus,
 } from "../api/readingRecords.ts";
+import BookTable from "../components/BookTable.tsx";
 import ErrorMessage from "../components/ErrorMessage.tsx";
 import FormField from "../components/FormField.tsx";
 import SuccessMessage from "../components/SuccessMessage.tsx";
 import { useApiData } from "../hooks/useApiData.ts";
 import { useFlashMessage } from "../hooks/useFlashMessage.ts";
-import { formatDate } from "../utils/date.ts";
-import { formatAuthors } from "../utils/format.ts";
 import { matchesBookQuery, matchesReadingStatuses, parseReadingStatuses } from "../utils/search.ts";
 import styles from "./BookListPage.module.css";
-
-function BookTable({ books }: { books: BookListItem[] }) {
-  return (
-    <table className={styles.table} aria-labelledby="book-list-heading">
-      <thead>
-        <tr>
-          <th scope="col">書名</th>
-          <th scope="col">著者</th>
-          <th scope="col">出版社</th>
-          <th scope="col">出版日</th>
-          <th scope="col">状態</th>
-          <th scope="col">手放した日</th>
-        </tr>
-      </thead>
-      <tbody>
-        {books.map((book) => (
-          // 手放した本も一覧に残し、薄く表示して区別する
-          <tr key={book.id} className={book.disposed_on === null ? undefined : styles.disposed}>
-            <th scope="row" className={styles.title}>
-              <Link to={`/books/${book.id}`}>{book.title}</Link>
-            </th>
-            <td>{formatAuthors(book.authors)}</td>
-            <td>{book.publisher}</td>
-            <td>{book.published_date}</td>
-            {/* 読書記録がない本（DBを直接変更した場合）は空欄にする */}
-            <td className={styles.nowrap}>
-              {book.reading_status === null ? null : READING_STATUS_LABELS[book.reading_status]}
-            </td>
-            <td>{book.disposed_on === null ? null : formatDate(book.disposed_on)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
 
 /** 検索欄・読書状態の絞り込みと、それで絞り込んだ本の表 */
 function SearchableBookTable({ books }: { books: BookListItem[] }) {
@@ -164,7 +128,7 @@ function SearchableBookTable({ books }: { books: BookListItem[] }) {
       {matchedBooks.length === 0 ? (
         <p>条件に一致する本はありません</p>
       ) : (
-        <BookTable books={matchedBooks} />
+        <BookTable books={matchedBooks} labelledBy="book-list-heading" />
       )}
     </>
   );

@@ -1,9 +1,9 @@
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, status
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -92,16 +92,24 @@ def _isbn_conflict_as_409(session: Session, isbn: str | None) -> Iterator[None]:
         raise _isbn_conflict(existing_book_id) from error
 
 
-@router.get("")
-def list_books(session: SessionDep) -> list[BookListItemResponse]:
-    """書籍を新しく登録した順に、読書状態と一緒に全件返す"""
+def select_book_list_items() -> Select[tuple[Book, str | None]]:
+    """本の一覧の SQL。本と読書状態を、新しく登録した順に取り出す。
+
+    絞り込むときは .where() を足す（著者の本の一覧で使う）
+    """
     # 読書記録のない本（DBを直接変更した場合）も一覧から消えないよう、外部結合にする。
     # created_at は秒単位なので、同じ秒に登録した本の順番は id で決める
-    rows = session.execute(
+    return (
         select(Book, ReadingRecord.status)
         .outerjoin(ReadingRecord, ReadingRecord.book_id == Book.id)
         .order_by(Book.created_at.desc(), Book.id.desc())
     )
+
+
+def to_book_list_items(
+    rows: Iterable[tuple[Book, str | None]],
+) -> list[BookListItemResponse]:
+    """本と読書状態の組を、一覧の1冊ずつのレスポンスにする"""
     return [
         BookListItemResponse(
             **BookResponse.model_validate(book).model_dump(),
@@ -109,6 +117,12 @@ def list_books(session: SessionDep) -> list[BookListItemResponse]:
         )
         for book, reading_status in rows
     ]
+
+
+@router.get("")
+def list_books(session: SessionDep) -> list[BookListItemResponse]:
+    """書籍を新しく登録した順に、読書状態と一緒に全件返す"""
+    return to_book_list_items(session.execute(select_book_list_items()))
 
 
 @router.get("/{book_id}")
