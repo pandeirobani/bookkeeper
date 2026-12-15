@@ -82,7 +82,8 @@ def search_books(
     rows = session.execute(
         select(Book, ReadingRecord.status)
         .outerjoin(ReadingRecord, ReadingRecord.book_id == Book.id)
-        .order_by(Book.created_at.desc(), Book.id.desc())
+        # 登録した順は id で決める（app/routers/books.py の select_book_list_items）
+        .order_by(Book.id.desc())
     )
     matched = [
         BookSearchItem(
