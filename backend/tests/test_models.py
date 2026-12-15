@@ -77,19 +77,7 @@ def test_migration_matches_models(engine: Engine):
     assert diff == []
 
 
-@pytest.mark.parametrize(
-    "table",
-    [
-        "books",
-        pytest.param(
-            "purchases",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="マイグレーション e07278ae3709 で表を作り直したときに抜けた",
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("table", ["books", "purchases"])
 def test_migration_keeps_autoincrement(engine: Engine, table: str):
     # Alembic の batch で表を作り直すと AUTOINCREMENT が抜け、消した行の ID が
     # 再び使われる。モデルで sqlite_autoincrement を指定した表には、
