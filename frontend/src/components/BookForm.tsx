@@ -4,6 +4,7 @@ import { type BookInput, findConflictingBookId } from "../api/books.ts";
 import { toApiError } from "../api/client.ts";
 import { type FieldErrors, splitFieldErrors } from "../api/fieldErrors.ts";
 import { lookupIsbn } from "../api/isbnLookup.ts";
+import AuthorsField from "./AuthorsField.tsx";
 import ErrorMessage from "./ErrorMessage.tsx";
 import FormField from "./FormField.tsx";
 import SuccessMessage from "./SuccessMessage.tsx";
@@ -12,13 +13,14 @@ import {
   BOOK_FIELDS,
   type BookField,
   type BookFormValues,
-  EMPTY_BOOK_FORM_VALUES,
+  emptyBookFormValues,
+  type TextBookField,
   toBookInput,
 } from "./bookFormValues.ts";
 import styles from "./form.module.css";
 
 type FieldConfig = {
-  name: BookField;
+  name: TextBookField;
   label: string;
   required?: boolean;
   hint?: string;
@@ -26,15 +28,16 @@ type FieldConfig = {
   inputMode?: "numeric";
 };
 
-// ISBN を先頭に置く。ISBN から取得すると、その下の欄が埋まり、上から順に確かめられる
-const FIELD_CONFIGS: FieldConfig[] = [
+// ISBN を先頭に置く。ISBN から取得すると、その下の欄が埋まり、上から順に確かめられる。
+// "authors" の位置に著者の入力欄（1人1行）を置く
+const FIELD_CONFIGS: (FieldConfig | "authors")[] = [
   {
     name: "isbn",
     label: "ISBN",
     hint: "ISBN のない本は空欄のままでかまいません。ハイフンや全角数字を含んでもかまいません。ISBN-10 も入力できます",
   },
   { name: "title", label: "書名", required: true },
-  { name: "authors", label: "著者", hint: "複数の著者はカンマ（,）で区切ります" },
+  "authors",
   { name: "publisher", label: "出版社" },
   {
     name: "published_date",
@@ -56,14 +59,8 @@ type Props = {
 };
 
 /** 書誌情報の入力フォーム。登録と編集で使う */
-function BookForm({
-  initialValues = EMPTY_BOOK_FORM_VALUES,
-  submitLabel,
-  submittingLabel,
-  cancelTo,
-  onSubmit,
-}: Props) {
-  const [values, setValues] = useState(initialValues);
+function BookForm({ initialValues, submitLabel, submittingLabel, cancelTo, onSubmit }: Props) {
+  const [values, setValues] = useState(() => initialValues ?? emptyBookFormValues());
   const [errors, setErrors] = useState<FieldErrors<BookField> | null>(null);
   // ISBNが重複したときの、登録済みの本のID
   const [conflictingBookId, setConflictingBookId] = useState<number | null>(null);
@@ -121,50 +118,63 @@ function BookForm({
     // 入力値の検証はサーバーに任せ、メッセージをサーバーの日本語にそろえる
     <form ref={formRef} onSubmit={handleSubmit} noValidate className={styles.form}>
       <ErrorMessage messages={errors?.general ?? []} />
-      {FIELD_CONFIGS.map(({ name, label, required, hint, type = "text", inputMode }) => (
-        <FormField
-          key={name}
-          id={`book-${name}`}
-          label={label}
-          required={required}
-          hint={hint}
-          errors={errors?.fields[name]}
-          after={
-            name === "isbn" && (
-              <>
-                {conflictingBookId !== null && (
-                  <p className={styles.hint}>
-                    <Link to={`/books/${conflictingBookId}`}>登録済みの本を見る</Link>
-                  </p>
-                )}
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    disabled={lookingUp || submitting}
-                    onClick={handleLookup}
-                    className={styles.secondary}
-                  >
-                    {lookingUp ? "取得中…" : "ISBNから取得"}
-                  </button>
-                </div>
-                <SuccessMessage message={lookupMessage} />
-                <ErrorMessage messages={lookupErrors} />
-              </>
-            )
-          }
-        >
-          {(controlProps) => (
-            <input
-              {...controlProps}
-              name={name}
-              type={type}
-              inputMode={inputMode}
-              value={values[name]}
-              onChange={(event) => setValues({ ...values, [name]: event.target.value })}
+      {FIELD_CONFIGS.map((config) => {
+        if (config === "authors") {
+          return (
+            <AuthorsField
+              key="authors"
+              rows={values.authors}
+              onChange={(authors) => setValues((current) => ({ ...current, authors }))}
+              errors={errors?.fields.authors}
             />
-          )}
-        </FormField>
-      ))}
+          );
+        }
+        const { name, label, required, hint, type = "text", inputMode } = config;
+        return (
+          <FormField
+            key={name}
+            id={`book-${name}`}
+            label={label}
+            required={required}
+            hint={hint}
+            errors={errors?.fields[name]}
+            after={
+              name === "isbn" && (
+                <>
+                  {conflictingBookId !== null && (
+                    <p className={styles.hint}>
+                      <Link to={`/books/${conflictingBookId}`}>登録済みの本を見る</Link>
+                    </p>
+                  )}
+                  <div className={styles.actions}>
+                    <button
+                      type="button"
+                      disabled={lookingUp || submitting}
+                      onClick={handleLookup}
+                      className={styles.secondary}
+                    >
+                      {lookingUp ? "取得中…" : "ISBNから取得"}
+                    </button>
+                  </div>
+                  <SuccessMessage message={lookupMessage} />
+                  <ErrorMessage messages={lookupErrors} />
+                </>
+              )
+            }
+          >
+            {(controlProps) => (
+              <input
+                {...controlProps}
+                name={name}
+                type={type}
+                inputMode={inputMode}
+                value={values[name]}
+                onChange={(event) => setValues({ ...values, [name]: event.target.value })}
+              />
+            )}
+          </FormField>
+        );
+      })}
       <div className={styles.actions}>
         {/* 取得中に送信すると、送信後に取得結果で入力欄が書き換わるので押せなくする */}
         <button type="submit" disabled={submitting || lookingUp} className={styles.submit}>

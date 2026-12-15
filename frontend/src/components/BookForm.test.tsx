@@ -104,7 +104,7 @@ describe("BookForm の ISBNからの取得", () => {
     // ISBN は ISBN-13 にそろえた値になる
     expect(screen.getByLabelText("ISBN")).toHaveValue("9784480683212");
     expect(screen.getByLabelText(/書名/)).toHaveValue("９９％の人が速くなる走り方");
-    expect(screen.getByLabelText("著者")).toHaveValue("平岩時雄");
+    expect(screen.getByLabelText("著者 1")).toHaveValue("平岩時雄");
     expect(screen.getByLabelText("出版社")).toHaveValue("筑摩書房");
     expect(screen.getByLabelText("出版日")).toHaveValue("2018-05-08");
     expect(screen.getByLabelText("定価（税込・円）")).toHaveValue("924");
@@ -265,5 +265,65 @@ describe("BookForm の ISBNからの取得", () => {
     await screen.findByRole("status");
     expect(screen.queryByText("書名を入力してください")).not.toBeInTheDocument();
     expect(screen.getByLabelText(/書名/)).toHaveAttribute("aria-invalid", "false");
+  });
+});
+
+describe("BookForm の著者", () => {
+  afterEach(() => {
+    vi.mocked(lookupIsbn).mockReset();
+  });
+
+  it("登録済みの著者を、1人1行で出す", () => {
+    renderForm({ initialValues: toBookFormValues(makeBook({ authors: ["著者A", "著者B"] })) });
+
+    expect(screen.getByLabelText("著者 1")).toHaveValue("著者A");
+    expect(screen.getByLabelText("著者 2")).toHaveValue("著者B");
+  });
+
+  it("並べ替えた順に、空の行を除いて送る", async () => {
+    const onSubmit = vi.fn<(input: BookInput) => Promise<void>>().mockResolvedValue(undefined);
+    const user = renderForm({
+      initialValues: toBookFormValues(makeBook({ authors: ["著者A", "著者B"] })),
+      onSubmit,
+    });
+
+    await user.click(screen.getByRole("button", { name: "著者 2 を上へ" }));
+    await user.click(screen.getByRole("button", { name: "著者を追加" }));
+    await user.click(screen.getByRole("button", { name: "登録する" }));
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ authors: ["著者B", "著者A"] }));
+  });
+
+  it("ISBN から著者を取得したら、入力済みの行を置き換える", async () => {
+    vi.mocked(lookupIsbn).mockResolvedValue({ ...RESULT, authors: ["著者X", "著者Y"] });
+    const user = renderForm({
+      initialValues: toBookFormValues(makeBook({ authors: ["著者A", "著者B", "著者C"] })),
+    });
+
+    await user.click(lookupButton());
+
+    await screen.findByRole("status");
+    expect(screen.getByLabelText("著者 1")).toHaveValue("著者X");
+    expect(screen.getByLabelText("著者 2")).toHaveValue("著者Y");
+    expect(screen.queryByLabelText("著者 3")).not.toBeInTheDocument();
+  });
+
+  it("著者のエラーは著者の囲みの下に出し、最初の著者の入力欄に移る", async () => {
+    const onSubmit = vi
+      .fn<(input: BookInput) => Promise<void>>()
+      .mockRejectedValue(
+        new ApiError(422, [
+          { type: "value_error", loc: ["body", "authors"], msg: "同じ著者が2回入っています" },
+        ]),
+      );
+    const user = renderForm({
+      initialValues: toBookFormValues(makeBook({ authors: ["著者A", "著者A"] })),
+      onSubmit,
+    });
+
+    await user.click(screen.getByRole("button", { name: "登録する" }));
+
+    expect(await screen.findByText("同じ著者が2回入っています")).toBeInTheDocument();
+    expect(screen.getByLabelText("著者 1")).toHaveFocus();
   });
 });
