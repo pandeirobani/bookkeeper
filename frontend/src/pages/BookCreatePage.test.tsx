@@ -74,7 +74,9 @@ describe("BookCreatePage", () => {
 
     await user.type(screen.getByLabelText(/書名/), "テスト書籍");
     await user.type(screen.getByLabelText("ISBN"), "978-4-00-310101-8");
-    await user.type(screen.getByLabelText("著者"), "著者A,著者B");
+    await user.type(screen.getByLabelText("著者 1"), "著者A");
+    await user.click(screen.getByRole("button", { name: "著者を追加" }));
+    await user.type(screen.getByLabelText("著者 2"), "著者B");
     await user.type(screen.getByLabelText("出版社"), "テスト出版");
     await user.type(screen.getByLabelText("出版日"), "2024-05");
     await user.type(screen.getByLabelText("定価（税込・円）"), "1980");
