@@ -14,7 +14,7 @@ const BOOK: BookListItem = {
   id: 1,
   isbn: "9784003101018",
   title: "テスト書籍",
-  author: "著者A,著者B",
+  authors: ["著者A", "著者B"],
   publisher: "テスト出版",
   published_date: "2024-05",
   list_price: 1980,
@@ -90,7 +90,7 @@ describe("BookListPage", () => {
         ...BOOK,
         id: 2,
         title: "書名だけの本",
-        author: null,
+        authors: [],
         publisher: null,
         published_date: null,
         reading_status: "reading",
@@ -100,7 +100,7 @@ describe("BookListPage", () => {
 
     expect(await screen.findByText("全2冊")).toBeInTheDocument();
     expect(bodyRows()).toEqual([
-      ["テスト書籍", "著者A,著者B", "テスト出版", "2024-05", "未読", ""],
+      ["テスト書籍", "著者A、著者B", "テスト出版", "2024-05", "未読", ""],
       ["書名だけの本", "", "", "", "読書中", ""],
     ]);
   });
@@ -153,9 +153,9 @@ describe("BookListPage", () => {
 
   describe("検索", () => {
     const BOOKS: BookListItem[] = [
-      { ...BOOK, id: 1, title: "ノルウェイの森", author: "村上春樹" },
-      { ...BOOK, id: 2, title: "海辺のカフカ", author: "村上春樹" },
-      { ...BOOK, id: 3, title: "Python入門", author: null },
+      { ...BOOK, id: 1, title: "ノルウェイの森", authors: ["村上春樹"] },
+      { ...BOOK, id: 2, title: "海辺のカフカ", authors: ["村上春樹"] },
+      { ...BOOK, id: 3, title: "Python入門", authors: [] },
     ];
 
     it("書名か著者に検索語を含む本だけを表示し、件数を示す", async () => {
@@ -263,10 +263,10 @@ describe("BookListPage", () => {
 
   describe("読書状態の絞り込み", () => {
     const BOOKS: BookListItem[] = [
-      { ...BOOK, id: 1, title: "未読の本", author: "村上春樹", reading_status: "unread" },
-      { ...BOOK, id: 2, title: "読書中の本", author: "村上春樹", reading_status: "reading" },
-      { ...BOOK, id: 3, title: "読了の本", author: "夏目漱石", reading_status: "finished" },
-      { ...BOOK, id: 4, title: "読書記録のない本", author: null, reading_status: null },
+      { ...BOOK, id: 1, title: "未読の本", authors: ["村上春樹"], reading_status: "unread" },
+      { ...BOOK, id: 2, title: "読書中の本", authors: ["村上春樹"], reading_status: "reading" },
+      { ...BOOK, id: 3, title: "読了の本", authors: ["夏目漱石"], reading_status: "finished" },
+      { ...BOOK, id: 4, title: "読書記録のない本", authors: [], reading_status: null },
     ];
 
     function statusGroup(): HTMLElement {
@@ -393,9 +393,9 @@ describe("BookListPage", () => {
 
   describe("URLが一覧画面の外から変わったとき", () => {
     const BOOKS: BookListItem[] = [
-      { ...BOOK, id: 1, title: "ノルウェイの森", author: "村上春樹", reading_status: "unread" },
-      { ...BOOK, id: 2, title: "海辺のカフカ", author: "村上春樹", reading_status: "reading" },
-      { ...BOOK, id: 3, title: "Python入門", author: null, reading_status: "finished" },
+      { ...BOOK, id: 1, title: "ノルウェイの森", authors: ["村上春樹"], reading_status: "unread" },
+      { ...BOOK, id: 2, title: "海辺のカフカ", authors: ["村上春樹"], reading_status: "reading" },
+      { ...BOOK, id: 3, title: "Python入門", authors: [], reading_status: "finished" },
     ];
 
     it("絞り込みのないURLに移ると、検索欄とチェックを空にしてすべて表示する", async () => {

@@ -6,13 +6,17 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models import Book, Purchase, ReadingRecord
+from app.services.authors import set_book_authors
 from app.services.books import BookNotFoundError, get_book_detail
 
 
-def add_book(session: Session, **fields: object) -> Book:
+def add_book(
+    session: Session, authors: list[str] | None = None, **fields: object
+) -> Book:
     book = Book(title="本", **fields)
     session.add(book)
     session.flush()
+    set_book_authors(session, book, authors or [])
     return book
 
 
@@ -22,7 +26,7 @@ def test_returns_bibliographic_info_reading_record_and_purchases(
     book = add_book(
         session,
         isbn="9784000000000",
-        author="著者",
+        authors=["著者A", "著者B"],
         publisher="出版社",
         published_date="2020-01",
         list_price=2000,
@@ -54,7 +58,7 @@ def test_returns_bibliographic_info_reading_record_and_purchases(
         "id": book.id,
         "isbn": "9784000000000",
         "title": "本",
-        "author": "著者",
+        "authors": ["著者A", "著者B"],
         "publisher": "出版社",
         "published_date": "2020-01",
         "list_price": 2000,

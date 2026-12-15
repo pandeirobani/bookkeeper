@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models import Book, Purchase, ReadingRecord
 from app.schemas import BookCreate, PurchaseCreate, ReadingRecordUpdate
+from app.services.authors import set_book_authors
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ SAMPLE_BOOKS: tuple[SampleBook, ...] = (
         book=BookCreate(
             isbn="9784003101018",
             title="吾輩は猫である",
-            author="夏目漱石",
+            authors=["夏目漱石"],
             publisher="岩波書店",
             published_date="1990-04",
             list_price=410,
@@ -79,7 +80,7 @@ SAMPLE_BOOKS: tuple[SampleBook, ...] = (
                 "リーダブルコード : "
                 "より良いコードを書くためのシンプルで実践的なテクニック"
             ),
-            author="Dustin Boswell,Trevor Foucher,角征典",
+            authors=["Dustin Boswell", "Trevor Foucher", "角征典"],
             publisher="オライリー・ジャパン",
             published_date="2012-06",
             list_price=2640,
@@ -94,7 +95,7 @@ SAMPLE_BOOKS: tuple[SampleBook, ...] = (
         book=BookCreate(
             isbn="9784798121963",
             title="エリック・エヴァンスのドメイン駆動設計 : ソフトウェア開発の実践",
-            author="Eric Evans,今関剛,和智右桂,牧野祐子",
+            authors=["Eric Evans", "今関剛", "和智右桂", "牧野祐子"],
             publisher="翔泳社",
             published_date="2011-04",
             list_price=5720,
@@ -107,7 +108,7 @@ SAMPLE_BOOKS: tuple[SampleBook, ...] = (
         book=BookCreate(
             isbn="9784834000825",
             title="ぐりとぐら",
-            author="中川李枝子,大村百合子",
+            authors=["中川李枝子", "大村百合子"],
             publisher="福音館書店",
             published_date="1967-01",
         ),
@@ -121,7 +122,7 @@ SAMPLE_BOOKS: tuple[SampleBook, ...] = (
         book=BookCreate(
             isbn="9784309226712",
             title="サピエンス全史 : 文明の構造と人類の幸福. 上",
-            author="Yuval N. Harari,柴田裕之",
+            authors=["Yuval N. Harari", "柴田裕之"],
             publisher="河出書房新社",
             published_date="2016-09",
             list_price=2090,
@@ -133,7 +134,7 @@ SAMPLE_BOOKS: tuple[SampleBook, ...] = (
         book=BookCreate(
             isbn="9784062748681",
             title="ノルウェイの森. 上",
-            author="村上春樹",
+            authors=["村上春樹"],
             publisher="講談社",
             published_date="2004-09",
             list_price=565,
@@ -151,7 +152,13 @@ SAMPLE_BOOKS: tuple[SampleBook, ...] = (
         book=BookCreate(
             isbn="9784274068560",
             title="アジャイルサムライ : 達人開発者への道",
-            author="Jonathan Rasmusson,西村直人,角谷信太郎,近藤修平,角掛拓未",
+            authors=[
+                "Jonathan Rasmusson",
+                "西村直人",
+                "角谷信太郎",
+                "近藤修平",
+                "角掛拓未",
+            ],
             publisher="オーム社",
             published_date="2011-07",
             list_price=2860,
@@ -163,7 +170,7 @@ SAMPLE_BOOKS: tuple[SampleBook, ...] = (
         book=BookCreate(
             isbn="9784480683212",
             title="９９％の人が速くなる走り方",
-            author="平岩時雄",
+            authors=["平岩時雄"],
             publisher="筑摩書房",
             published_date="2018-05-08",
             list_price=924,
@@ -206,11 +213,12 @@ def add_sample_data(session: Session, today: date) -> int:
     """サンプルのデータをセッションに足し、足した本の冊数を返す。commit はしない"""
     for sample in SAMPLE_BOOKS:
         book = Book(
-            **sample.book.model_dump(),
+            **sample.book.model_dump(exclude={"authors"}),
             disposed_on=_days_before(today, sample.disposed_days_ago),
         )
         session.add(book)
         session.flush()  # book.id を確定させる
+        set_book_authors(session, book, sample.book.authors)
 
         record = ReadingRecordUpdate(
             status=sample.status,

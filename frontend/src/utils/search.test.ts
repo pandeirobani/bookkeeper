@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { matchesBookQuery, matchesReadingStatuses, parseReadingStatuses } from "./search.ts";
 
-const BOOK = { title: "ノルウェイの森", author: "村上春樹" };
+const BOOK = { title: "ノルウェイの森", authors: ["村上春樹"] };
 
 describe("matchesBookQuery", () => {
   it.each(["ノルウェイ", "森", "ノルウェイの森"])("書名の一部 %j に一致する", (query) => {
@@ -28,6 +28,16 @@ describe("matchesBookQuery", () => {
     expect(matchesBookQuery(BOOK, "  村上　　ノルウェイ ")).toBe(true);
   });
 
+  it("著者が複数いれば、語ごとに別々の著者の名前に含まれていてもよい", () => {
+    const book = { title: "リーダブルコード", authors: ["Dustin Boswell", "角征典"] };
+    expect(matchesBookQuery(book, "boswell 角")).toBe(true);
+  });
+
+  it("2人の著者の名前をまたぐ語には一致しない", () => {
+    const book = { title: "リーダブルコード", authors: ["Dustin Boswell", "角征典"] };
+    expect(matchesBookQuery(book, "Boswell角")).toBe(false);
+  });
+
   it("書名と著者をまたぐ語には一致しない", () => {
     expect(matchesBookQuery(BOOK, "森村上")).toBe(false);
   });
@@ -40,7 +50,7 @@ describe("matchesBookQuery", () => {
     ["2", "第２版"],
     ["ｶﾌｶ", "カフカ"],
   ])("全角と半角、大文字と小文字を区別しない（%j で %j）", (query, title) => {
-    expect(matchesBookQuery({ title, author: null }, query)).toBe(true);
+    expect(matchesBookQuery({ title, authors: [] }, query)).toBe(true);
   });
 
   it("ひらがなとカタカナは区別する", () => {
@@ -48,7 +58,7 @@ describe("matchesBookQuery", () => {
   });
 
   it("著者がない本は書名だけで判定する", () => {
-    const book = { title: "書名だけの本", author: null };
+    const book = { title: "書名だけの本", authors: [] };
     expect(matchesBookQuery(book, "書名")).toBe(true);
     expect(matchesBookQuery(book, "村上")).toBe(false);
   });

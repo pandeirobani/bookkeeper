@@ -24,7 +24,7 @@ FIELD_LABELS = {
     # books
     "isbn": "ISBN",
     "title": "書名",
-    "author": "著者",
+    "authors": "著者",
     "publisher": "出版社",
     "published_date": "出版日",
     "list_price": "定価",
@@ -100,7 +100,10 @@ _VALUE_ERROR_PREFIX = "Value error, "
 def _field_label(loc: Sequence[object]) -> str | None:
     """loc から項目の日本語名を返す。本文全体のエラーなど項目がない場合は None"""
     # loc は ("body", "title") や ("path", "book_id") の形。
-    # ("body",) は本文全体、("body", 1) はJSONの位置を表す
+    # ("body",) は本文全体、("body", 1) はJSONの位置を表す。
+    # 配列の項目の要素は ("body", "authors", 0) の形なので、配列の項目名を使う
+    if len(loc) >= 3 and isinstance(loc[-1], int) and isinstance(loc[-2], str):
+        loc = loc[:-1]
     if len(loc) < 2 or not isinstance(loc[-1], str):
         return None
     return FIELD_LABELS.get(loc[-1], loc[-1])
@@ -132,6 +135,8 @@ def to_japanese_message(error: Mapping[str, object]) -> str:
     # 画面は空欄を null で送ることがあるので、型の誤りではなく未入力として伝える
     if error_type == "missing" or ("input" in error and error["input"] is None):
         return f"{label}を入力してください"
+    if error_type == "list_type":
+        return f"{label}は配列で指定してください"
     if error_type == "string_type":
         return f"{label}は文字列で入力してください"
     if error_type in _INT_TYPES:

@@ -64,7 +64,7 @@ describe("BookEditPage", () => {
     expect(updateBook).toHaveBeenCalledWith(5, {
       title: "新しい書名",
       isbn: "9784003101018",
-      author: "著者A,著者B",
+      authors: ["著者A", "著者B"],
       publisher: "テスト出版",
       published_date: "2024-05",
       list_price: null,

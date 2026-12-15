@@ -1,4 +1,7 @@
-"""書籍の登録・更新での書誌情報の文字数の上限のテスト"""
+"""書籍の登録・更新での書誌情報の文字数の上限のテスト
+
+著者の名前の上限は test_book_authors_api.py で確かめる
+"""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,7 +11,6 @@ from app.models import Book
 
 MAX_LENGTHS = {
     "title": 200,
-    "author": 100,
     "publisher": 100,
     "published_date": 100,
 }
@@ -91,7 +93,6 @@ def test_length_is_checked_after_stripping_whitespace(
     ("field", "message"),
     [
         ("title", "書名は200文字以内で入力してください"),
-        ("author", "著者は100文字以内で入力してください"),
         ("publisher", "出版社は100文字以内で入力してください"),
         ("published_date", "出版日は100文字以内で入力してください"),
     ],

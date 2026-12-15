@@ -19,7 +19,7 @@ vi.mock("../api/isbnLookup.ts", () => ({
 const RESULT: IsbnLookupResult = {
   isbn: "9784480683212",
   title: "９９％の人が速くなる走り方",
-  author: "平岩時雄",
+  authors: ["平岩時雄"],
   publisher: "筑摩書房",
   published_date: "2018-05-08",
   list_price: 924,
@@ -70,7 +70,7 @@ describe("BookForm の入力欄", () => {
     expect(screen.getAllByRole("textbox").map((input) => input.getAttribute("name"))).toEqual([
       "isbn",
       "title",
-      "author",
+      "authors",
       "publisher",
       "published_date",
       "list_price",

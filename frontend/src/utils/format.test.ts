@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { formatYen, parseId, parseMonth, parseYear } from "./format.ts";
+import { formatAuthors, formatYen, parseId, parseMonth, parseYear } from "./format.ts";
+
+describe("formatAuthors", () => {
+  it.each([
+    [["夏目漱石"], "夏目漱石"],
+    [["Dustin Boswell", "角征典"], "Dustin Boswell、角征典"],
+    [[], ""],
+  ])("%j を %j にする", (authors, expected) => {
+    expect(formatAuthors(authors)).toBe(expected);
+  });
+});
 
 describe("formatYen", () => {
   it.each([

@@ -28,7 +28,7 @@ const MONTH_DETAIL = {
       amount: 1980,
       store: "テスト書店",
       memo: null,
-      book: { id: 5, title: "テスト書籍", author: "テスト著者" },
+      book: { id: 5, title: "テスト書籍", authors: ["テスト著者"] },
     },
     {
       id: 13,
@@ -36,7 +36,7 @@ const MONTH_DETAIL = {
       amount: 1100,
       store: null,
       memo: "古本",
-      book: { id: 6, title: "別の本", author: null },
+      book: { id: 6, title: "別の本", authors: [] },
     },
   ],
 };

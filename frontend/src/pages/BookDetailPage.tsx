@@ -12,13 +12,13 @@ import SuccessMessage from "../components/SuccessMessage.tsx";
 import { useApiData } from "../hooks/useApiData.ts";
 import { useFlashMessage } from "../hooks/useFlashMessage.ts";
 import { formatDate, formatLocalDate } from "../utils/date.ts";
-import { formatYen, parseId } from "../utils/format.ts";
+import { formatAuthors, formatYen, parseId } from "../utils/format.ts";
 import BookNotFound from "./BookNotFound.tsx";
 import styles from "./BookDetailPage.module.css";
 
 function BookInfo({ book }: { book: Book }) {
   const items: [string, string | null][] = [
-    ["著者", book.author],
+    ["著者", book.authors.length === 0 ? null : formatAuthors(book.authors)],
     ["出版社", book.publisher],
     ["出版日", book.published_date],
     ["ISBN", book.isbn],

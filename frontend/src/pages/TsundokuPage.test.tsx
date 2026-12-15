@@ -12,7 +12,7 @@ vi.mock("../api/tsundoku.ts", () => ({
 /** テスト用の積読の本。必要な項目だけ上書きして使う */
 function makeTsundoku(overrides: Partial<Tsundoku> = {}): Tsundoku {
   return {
-    book: { id: 1, title: "テスト書籍", author: "テスト著者" },
+    book: { id: 1, title: "テスト書籍", authors: ["テスト著者"] },
     status: "unread",
     first_purchased_on: "2026-10-01",
     first_purchase_amount: 1980,
@@ -59,12 +59,12 @@ describe("TsundokuPage", () => {
   it("書名・著者・状態・購入日・積んでいる日数・金額を表で表示する", async () => {
     vi.mocked(fetchTsundoku).mockResolvedValue([
       makeTsundoku({
-        book: { id: 5, title: "長く積んでいる本", author: "著者A" },
+        book: { id: 5, title: "長く積んでいる本", authors: ["著者A"] },
         first_purchased_on: "2025-10-13",
         first_purchase_amount: 1980,
       }),
       makeTsundoku({
-        book: { id: 6, title: "読みかけの本", author: null },
+        book: { id: 6, title: "読みかけの本", authors: [] },
         status: "reading",
         first_purchased_on: "2026-10-13",
         first_purchase_amount: 880,
@@ -82,8 +82,8 @@ describe("TsundokuPage", () => {
 
   it("冊数と、最初の購入の金額の合計を表示する", async () => {
     vi.mocked(fetchTsundoku).mockResolvedValue([
-      makeTsundoku({ book: { id: 5, title: "本A", author: null }, first_purchase_amount: 1980 }),
-      makeTsundoku({ book: { id: 6, title: "本B", author: null }, first_purchase_amount: 880 }),
+      makeTsundoku({ book: { id: 5, title: "本A", authors: [] }, first_purchase_amount: 1980 }),
+      makeTsundoku({ book: { id: 6, title: "本B", authors: [] }, first_purchase_amount: 880 }),
     ]);
     renderPage();
 
@@ -92,7 +92,7 @@ describe("TsundokuPage", () => {
 
   it("書名から本の詳細画面に移れる", async () => {
     vi.mocked(fetchTsundoku).mockResolvedValue([
-      makeTsundoku({ book: { id: 12, title: "テスト書籍", author: null } }),
+      makeTsundoku({ book: { id: 12, title: "テスト書籍", authors: [] } }),
     ]);
     renderPage();
 

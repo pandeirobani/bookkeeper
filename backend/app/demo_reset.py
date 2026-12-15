@@ -6,7 +6,7 @@
   手元の DB が消えることはない
 - 本番用のイメージは、起動のたびに（alembic upgrade head の後で）これを実行する。
   AWS の EC2 は平日の毎朝起動するので、毎朝サンプルのデータに戻る（docs/aws.md）
-- 本・購入記録・読書記録をすべて消してからサンプルを入れる。
+- 本・著者・購入記録・読書記録をすべて消してからサンプルを入れる。
   1 つのトランザクションで行うので、
   途中で失敗しても、消えただけの半端な状態にはならない
 """
@@ -19,7 +19,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import Book, Purchase, ReadingRecord
+from app.models import Author, Book, BookAuthor, Purchase, ReadingRecord
 from app.sample_data import add_sample_data
 
 DEMO_RESET_ENV = "DEMO_RESET_ON_START"
@@ -36,7 +36,9 @@ def reset_to_sample_data(session: Session, today: date) -> int:
         # 本を参照しているものから消す
         session.execute(delete(Purchase))
         session.execute(delete(ReadingRecord))
+        session.execute(delete(BookAuthor))
         session.execute(delete(Book))
+        session.execute(delete(Author))
         count = add_sample_data(session, today)
         session.commit()
     except Exception:

@@ -4,14 +4,14 @@ import { fetchTsundoku } from "./tsundoku.ts";
 
 const TSUNDOKU = [
   {
-    book: { id: 5, title: "テスト書籍", author: "テスト著者" },
+    book: { id: 5, title: "テスト書籍", authors: ["テスト著者"] },
     status: "unread",
     first_purchased_on: "2025-03-01",
     first_purchase_amount: 1980,
     purchase_count: 1,
   },
   {
-    book: { id: 6, title: "読みかけの本", author: null },
+    book: { id: 6, title: "読みかけの本", authors: [] },
     status: "reading",
     first_purchased_on: "2026-01-10",
     first_purchase_amount: 800,

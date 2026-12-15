@@ -60,10 +60,11 @@ class OpenBDUnavailableError(Exception):
 
 @dataclass(frozen=True)
 class BookInfo:
-    """openBD から取得した書誌情報。取得できなかった項目は None"""
+    """openBD から取得した書誌情報。取得できなかった項目は None（著者は空の並び）"""
 
     title: str | None
-    author: str | None
+    # 著者の名前を、openBD に載っている順に
+    authors: tuple[str, ...]
     publisher: str | None
     published_date: str | None
     list_price: int | None
@@ -128,7 +129,7 @@ def parse_record(record: object) -> BookInfo:
     cover = _optional_text(summary, "cover")
     return BookInfo(
         title=_optional_text(summary, "title"),
-        author=_parse_contributors(descriptive.get("Contributor")),
+        authors=_parse_contributors(descriptive.get("Contributor")),
         publisher=_optional_text(summary, "publisher"),
         published_date=_parse_pubdate(_optional_text(summary, "pubdate")),
         list_price=_parse_prices(supply.get("Price")),
@@ -139,10 +140,11 @@ def parse_record(record: object) -> BookInfo:
 # --- 著者 ---
 
 
-def _parse_contributors(value: object) -> str | None:
-    """Contributor の全員の名前をカンマでつなぐ。
+def _parse_contributors(value: object) -> tuple[str, ...]:
+    """Contributor の全員の名前を、載っている順に返す。
 
-    役割（ContributorRole）は空のことが多いので使わず、訳者なども一緒に並べる
+    役割（ContributorRole）は空のことが多いので使わず、訳者なども一緒に並べる。
+    同じ名前が2回あれば（著者とイラストが同じ人など）、2回目以降は除く
     """
     names: list[str] = []
     for index, item in enumerate(_optional_list(value, "Contributor")):
@@ -154,9 +156,9 @@ def _parse_contributors(value: object) -> str | None:
         if content is None:
             continue
         name = format_person_name(content)
-        if name:
+        if name and name not in names:
             names.append(name)
-    return ",".join(names) or None
+    return tuple(names)
 
 
 def format_person_name(content: str) -> str:

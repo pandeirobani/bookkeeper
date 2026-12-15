@@ -34,7 +34,7 @@ const FIELD_CONFIGS: FieldConfig[] = [
     hint: "ISBN のない本は空欄のままでかまいません。ハイフンや全角数字を含んでもかまいません。ISBN-10 も入力できます",
   },
   { name: "title", label: "書名", required: true },
-  { name: "author", label: "著者", hint: "複数の著者はカンマ（,）で区切ります" },
+  { name: "authors", label: "著者", hint: "複数の著者はカンマ（,）で区切ります" },
   { name: "publisher", label: "出版社" },
   {
     name: "published_date",

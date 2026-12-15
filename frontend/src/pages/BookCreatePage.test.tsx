@@ -17,7 +17,7 @@ const BOOK: Book = {
   id: 1,
   isbn: null,
   title: "テスト書籍",
-  author: null,
+  authors: [],
   publisher: null,
   published_date: null,
   list_price: null,
@@ -29,7 +29,7 @@ const BOOK: Book = {
 const EMPTY_INPUT: BookInput = {
   title: "",
   isbn: "",
-  author: "",
+  authors: [],
   publisher: "",
   published_date: "",
   list_price: null,
@@ -84,7 +84,7 @@ describe("BookCreatePage", () => {
     expect(createBook).toHaveBeenCalledWith({
       title: "テスト書籍",
       isbn: "978-4-00-310101-8",
-      author: "著者A,著者B",
+      authors: ["著者A", "著者B"],
       publisher: "テスト出版",
       published_date: "2024-05",
       list_price: 1980,

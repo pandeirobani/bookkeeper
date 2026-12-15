@@ -52,7 +52,7 @@ describe("BookDetailPage", () => {
     ).toBeInTheDocument();
     expect(fetchBook).toHaveBeenCalledWith(12);
     expect(infoItems()).toEqual({
-      著者: "著者A,著者B",
+      著者: "著者A、著者B",
       出版社: "テスト出版",
       出版日: "2024-05",
       ISBN: "9784003101018",
@@ -78,7 +78,7 @@ describe("BookDetailPage", () => {
     vi.mocked(fetchBook).mockResolvedValue(
       makeBook({
         isbn: null,
-        author: null,
+        authors: [],
         publisher: null,
         published_date: null,
         list_price: null,

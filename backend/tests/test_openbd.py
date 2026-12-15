@@ -45,7 +45,7 @@ def test_parse_record_with_family_given_and_years():
     """よくある書き方：著者は「姓, 名, 生没年」、出版日は年月、価格は税抜（01）"""
     assert parse_record(load_record("9784101010014")) == BookInfo(
         title="吾輩は猫である",
-        author="夏目漱石",
+        authors=("夏目漱石",),
         publisher="新潮社",
         published_date="2003-06",
         list_price=691,  # 629 × 1.1 = 691.9 の切り捨て
@@ -65,7 +65,7 @@ def test_parse_record_with_western_names_and_translator():
     """欧米の名前は名・姓の順にする。訳者も著者と一緒に並べる"""
     info = parse_record(load_record("9784873115658"))
 
-    assert info.author == "Dustin Boswell,Trevor Foucher,角征典"
+    assert info.authors == ("Dustin Boswell", "Trevor Foucher", "角征典")
     assert info.publisher == "オーム社"
     assert info.list_price == 2640  # 2400 × 1.1
 
@@ -74,7 +74,7 @@ def test_parse_record_without_price():
     info = parse_record(load_record("9784834000825"))
 
     assert info.title == "ぐりとぐら"
-    assert info.author == "中川李枝子,大村百合子"
+    assert info.authors == ("中川李枝子", "大村百合子")
     assert info.list_price is None
 
 
@@ -85,7 +85,7 @@ def test_parse_record_registered_by_publisher():
     """
     assert parse_record(load_record("9784480683212")) == BookInfo(
         title="９９％の人が速くなる走り方",
-        author="平岩時雄",
+        authors=("平岩時雄",),
         publisher="筑摩書房",
         published_date="2018-05-08",
         list_price=924,  # 840 × 1.1
@@ -130,11 +130,24 @@ def test_author_skips_contributors_without_name():
         ]
     )
 
-    assert parse_record(record).author == "夏目漱石"
+    assert parse_record(record).authors == ("夏目漱石",)
 
 
-def test_author_is_none_without_contributors():
-    assert parse_record(make_record(contributors=[])).author is None
+def test_authors_skip_second_appearance_of_same_name():
+    # 著者とイラストが同じ人など、同じ名前が2回載っていることがある
+    record = make_record(
+        contributors=[
+            {"PersonName": {"content": "中川, 李枝子"}},
+            {"PersonName": {"content": "大村, 百合子"}},
+            {"PersonName": {"content": "中川, 李枝子, 1935-"}},
+        ]
+    )
+
+    assert parse_record(record).authors == ("中川李枝子", "大村百合子")
+
+
+def test_authors_are_empty_without_contributors():
+    assert parse_record(make_record(contributors=[])).authors == ()
 
 
 # --- 出版日 ---
@@ -224,7 +237,7 @@ def test_missing_items_become_none():
     """summary だけで onix がない場合も、取れる項目だけを返す"""
     assert parse_record({"summary": {}}) == BookInfo(
         title=None,
-        author=None,
+        authors=(),
         publisher=None,
         published_date=None,
         list_price=None,

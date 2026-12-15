@@ -26,7 +26,7 @@ class BookSearchItem(BaseModel):
 
     id: int = Field(description="本の ID。本の詳細のツールに渡す")
     title: str = Field(description="書名")
-    author: str | None = Field(description="著者。複数の著者はカンマ区切り")
+    authors: list[str] = Field(description="著者の名前。並び順どおり。著者のない本は空")
     reading_status: ReadingStatus | None = Field(
         description="読書状態。unread は未読、reading は読書中、finished は読了"
     )
@@ -53,11 +53,14 @@ def _normalize(text: str) -> str:
     return unicodedata.normalize("NFKC", text).lower()
 
 
-def _matches_keyword(title: str, author: str | None, terms: list[str]) -> bool:
-    """すべての語が、それぞれ書名か著者のどちらかに含まれれば一致とする"""
+def _matches_keyword(title: str, authors: list[str], terms: list[str]) -> bool:
+    """すべての語が、それぞれ書名か、著者のだれかの名前に含まれれば一致とする"""
     normalized_title = _normalize(title)
-    normalized_author = _normalize(author or "")
-    return all(term in normalized_title or term in normalized_author for term in terms)
+    normalized_authors = [_normalize(name) for name in authors]
+    return all(
+        term in normalized_title or any(term in name for name in normalized_authors)
+        for term in terms
+    )
 
 
 def search_books(
@@ -75,21 +78,22 @@ def search_books(
     terms = _normalize(keyword or "").split()
     # 一致のルール（NFKC での正規化）は SQL では書けないので、全件を読んでから絞り込む。
     # 1人で使う蔵書の量なら、これで十分速い
+    # 著者は Book.author_links の selectin で、読んだ本の分をまとめて読む
     rows = session.execute(
-        select(Book.id, Book.title, Book.author, ReadingRecord.status, Book.disposed_on)
+        select(Book, ReadingRecord.status)
         .outerjoin(ReadingRecord, ReadingRecord.book_id == Book.id)
         .order_by(Book.created_at.desc(), Book.id.desc())
     )
     matched = [
         BookSearchItem(
-            id=book_id,
-            title=title,
-            author=author,
+            id=book.id,
+            title=book.title,
+            authors=book.authors,
             reading_status=reading_status,
-            disposed_on=disposed_on,
+            disposed_on=book.disposed_on,
         )
-        for book_id, title, author, reading_status, disposed_on in rows
-        if _matches_keyword(title, author, terms)
+        for book, reading_status in rows
+        if _matches_keyword(book.title, book.authors, terms)
         and (not statuses or reading_status in statuses)
     ]
     return BookSearchResult(total=len(matched), books=matched[:limit])
@@ -129,7 +133,7 @@ class BookDetail(BaseModel):
     id: int = Field(description="本の ID")
     isbn: str | None = Field(description="ISBN-13。ISBN のない本は null")
     title: str = Field(description="書名")
-    author: str | None = Field(description="著者。複数の著者はカンマ区切り")
+    authors: list[str] = Field(description="著者の名前。並び順どおり。著者のない本は空")
     publisher: str | None = Field(description="出版社")
     published_date: str | None = Field(
         description="出版日。取得元によって形式がまちまちな文字列"
@@ -175,7 +179,7 @@ def get_book_detail(session: Session, book_id: int) -> BookDetail:
         id=book.id,
         isbn=book.isbn,
         title=book.title,
-        author=book.author,
+        authors=book.authors,
         publisher=book.publisher,
         published_date=book.published_date,
         list_price=book.list_price,

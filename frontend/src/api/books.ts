@@ -7,7 +7,8 @@ const bookSchema = z.object({
   id: z.number().int(),
   isbn: z.string().nullable(),
   title: z.string(),
-  author: z.string().nullable(),
+  /** 著者の名前。並び順どおり。著者のない本は空の配列 */
+  authors: z.array(z.string()),
   publisher: z.string().nullable(),
   // API側の形式がまちまちなので、日付としては扱わない
   published_date: z.string().nullable(),
@@ -36,7 +37,8 @@ export type BookListItem = z.infer<typeof bookListItemSchema>;
 export type BookInput = {
   title: string;
   isbn: string;
-  author: string;
+  /** 著者の名前を並び順どおりに。空白だけの名前などの検証はサーバーに任せる */
+  authors: string[];
   publisher: string;
   published_date: string;
   /** 数字だけなら数値、空欄なら null。それ以外は文字列のまま送り、サーバーのエラーを出す */

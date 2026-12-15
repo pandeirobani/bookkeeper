@@ -35,7 +35,7 @@ def isbn_conflict_detail(existing_book_id: object) -> list[dict[str, object]]:
 ALL_FIELDS = {
     "isbn": ISBN13,
     "title": "更新後の書名",
-    "author": "著者A,著者B",
+    "authors": ["著者A", "著者B"],
     "publisher": "テスト出版",
     "published_date": "2024-05",
     "list_price": 1980,
@@ -86,15 +86,16 @@ def test_update_book_keeps_id_and_created_at(client: TestClient):
 
 
 def test_omitted_fields_become_null(client: TestClient):
-    created = create_book(client, isbn=ISBN13, author="著者A", list_price=1980)
+    created = create_book(client, isbn=ISBN13, authors=["著者A"], list_price=1980)
 
     response = client.put(f"/api/books/{created['id']}", json={"title": "書名だけ"})
 
     assert response.status_code == 200
     body = response.json()
     assert body["title"] == "書名だけ"
-    for key in ("isbn", "author", "publisher", "published_date", "list_price"):
+    for key in ("isbn", "publisher", "published_date", "list_price"):
         assert body[key] is None
+    assert body["authors"] == []
 
 
 def test_update_book_with_its_own_isbn(client: TestClient):
@@ -158,14 +159,14 @@ def test_isbn10_with_hyphens_is_saved_as_isbn13(client: TestClient):
 
 
 def test_blank_strings_are_saved_as_null(client: TestClient):
-    created = create_book(client, isbn=ISBN13, author="著者A")
+    created = create_book(client, isbn=ISBN13, authors=["著者A"])
 
     response = client.put(
         f"/api/books/{created['id']}",
         json={
             "isbn": "",
             "title": "テスト書籍",
-            "author": "",
+            "authors": [],
             "publisher": "  ",
             "published_date": "",
             "cover_image_url": "",
@@ -174,8 +175,9 @@ def test_blank_strings_are_saved_as_null(client: TestClient):
 
     assert response.status_code == 200
     body = response.json()
-    for key in ("isbn", "author", "publisher", "published_date", "cover_image_url"):
+    for key in ("isbn", "publisher", "published_date", "cover_image_url"):
         assert body[key] is None
+    assert body["authors"] == []
 
 
 # --- 重複 ---

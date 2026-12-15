@@ -42,7 +42,7 @@ const expensePurchaseSchema = z.object({
   book: z.object({
     id: z.number().int(),
     title: z.string(),
-    author: z.string().nullable(),
+    authors: z.array(z.string()),
   }),
 });
 

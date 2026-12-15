@@ -5,10 +5,11 @@ from fastapi.testclient import TestClient
 
 
 def create_book(
-    client: TestClient, title: str = "テスト書籍", author: str | None = None
+    client: TestClient, title: str = "テスト書籍", authors: list[str] | None = None
 ) -> int:
     response = client.post(
-        "/api/books", json={"title": title, "author": author, "list_price": 9999}
+        "/api/books",
+        json={"title": title, "authors": authors or [], "list_price": 9999},
     )
     assert response.status_code == 201
     return response.json()["id"]
@@ -61,7 +62,7 @@ def test_returns_empty_for_month_without_purchases(client: TestClient):
 
 
 def test_returns_purchase_with_book(client: TestClient):
-    book_id = create_book(client, title="吾輩は猫である", author="夏目漱石")
+    book_id = create_book(client, title="吾輩は猫である", authors=["夏目漱石"])
     purchase_id = create_purchase(
         client, book_id, "2026-10-03", 1980, store="〇〇書店", memo="文庫"
     )
@@ -81,7 +82,7 @@ def test_returns_purchase_with_book(client: TestClient):
                 "book": {
                     "id": book_id,
                     "title": "吾輩は猫である",
-                    "author": "夏目漱石",
+                    "authors": ["夏目漱石"],
                 },
             }
         ],
