@@ -1,0 +1,60 @@
+/* FormField（form.module.css の .field）と同じ並びにする */
+.fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+/* FormField のラベル（form.module.css の .label）と同じ見た目にする */
+.legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--text-h);
+  font-weight: 600;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rowLabel {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+}
+
+.rowButton {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.rowButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
