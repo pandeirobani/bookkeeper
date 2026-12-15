@@ -152,7 +152,12 @@ class LoginRateLimiter:
     """ログインの失敗の回数を制限する（パスワードの総当たり対策）。
 
     接続元ごとと全体の両方で、直近 window_seconds の失敗を数える。
-    1 つのプロセスのメモリに持つので、uvicorn のワーカーは 1 つが前提
+    1 つのプロセスのメモリに持つので、uvicorn のワーカーは 1 つが前提。
+
+    失敗を記録するたびに、期限を過ぎた接続元の記録を消す。全体で止まっている間は
+    失敗を記録しない（その前に 429 で断る）ので、残る接続元は global_limit 件までに
+    なる。
+    多くの接続元から1回ずつ失敗させても、メモリは増え続けない
     """
 
     per_client_limit: int = 5
@@ -178,8 +183,21 @@ class LoginRateLimiter:
             or len(self._global) >= self.global_limit
         )
 
+    def _prune_clients(self, now: float) -> None:
+        """期限を過ぎた失敗を消し、失敗が残っていない接続元を辞書から除く"""
+        for client in list(self._per_client):
+            failures = self._per_client[client]
+            self._prune(failures, now)
+            if not failures:
+                del self._per_client[client]
+
+    def client_count(self) -> int:
+        """失敗の記録が残っている接続元の数（テストで使う）"""
+        return len(self._per_client)
+
     def record_failure(self, client: str) -> None:
         now = self.clock()
+        self._prune_clients(now)
         self._per_client.setdefault(client, deque()).append(now)
         self._global.append(now)
 

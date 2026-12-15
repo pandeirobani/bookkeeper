@@ -196,6 +196,35 @@ class TestLoginRateLimiter:
             limiter.record_failure(f"client-{i}")
         assert limiter.is_blocked("new-client") is True
 
+    def test_期限を過ぎた接続元の記録は次の失敗のときに消す(self) -> None:
+        clock = FakeClock()
+        limiter = LoginRateLimiter(clock=clock)
+        for i in range(10):
+            limiter.record_failure(f"client-{i}")
+        assert limiter.client_count() == 10
+
+        clock.now += 15 * 60
+        limiter.record_failure("new-client")
+
+        # 1 回失敗して二度と来ない接続元の記録も残らない
+        assert limiter.client_count() == 1
+
+    def test_多くの接続元から失敗しても記録は全体の上限までしか増えない(
+        self,
+    ) -> None:
+        clock = FakeClock()
+        limiter = LoginRateLimiter(clock=clock)
+        # ログインの処理と同じく、止められていなければ失敗を記録する。
+        # 1 分ごとに 10 の接続元から 1 回ずつ、2 時間続ける
+        for minute in range(120):
+            clock.now += 60
+            for i in range(10):
+                client = f"client-{minute}-{i}"
+                if not limiter.is_blocked(client):
+                    limiter.record_failure(client)
+
+        assert limiter.client_count() <= limiter.global_limit
+
     def test_成功したらその接続元の記録を消す(self) -> None:
         limiter = LoginRateLimiter(clock=FakeClock())
         for _ in range(5):
