@@ -98,11 +98,14 @@ def select_book_list_items() -> Select[tuple[Book, str | None]]:
     絞り込むときは .where() を足す（著者の本の一覧で使う）
     """
     # 読書記録のない本（DBを直接変更した場合）も一覧から消えないよう、外部結合にする。
-    # created_at は秒単位なので、同じ秒に登録した本の順番は id で決める
+    # 登録した順は id で決める（books は AUTOINCREMENT なので、id は登録した順に増え、
+    # 消した本の id も使い直さない）。created_at は秒単位で、同じ値になりうるので
+    # 使わない。
+    # 主キーで並べるので、並べ替えのための一時的な表も作らない
     return (
         select(Book, ReadingRecord.status)
         .outerjoin(ReadingRecord, ReadingRecord.book_id == Book.id)
-        .order_by(Book.created_at.desc(), Book.id.desc())
+        .order_by(Book.id.desc())
     )
 
 
