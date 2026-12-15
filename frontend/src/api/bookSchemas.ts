@@ -20,7 +20,7 @@ export const bookSchema = z.object({
   /** 著者。並び順どおり。著者のない本は空の配列。送るとき（BookInput）は名前だけ */
   authors: z.array(authorSchema),
   publisher: z.string().nullable(),
-  // API側の形式がまちまちなので、日付としては扱わない
+  // YYYY・YYYY-MM・YYYY-MM-DD のどれか。日や月がないことがあるので、日付としては扱わない
   published_date: z.string().nullable(),
   list_price: z.number().int().nullable(),
   cover_image_url: z.string().nullable(),

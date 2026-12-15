@@ -137,7 +137,10 @@ class BookDetail(BaseModel):
     authors: list[str] = Field(description="著者の名前。並び順どおり。著者のない本は空")
     publisher: str | None = Field(description="出版社")
     published_date: str | None = Field(
-        description="出版日。取得元によって形式がまちまちな文字列"
+        description=(
+            "出版日。YYYY・YYYY-MM・YYYY-MM-DD のどれか"
+            "（日や月がわからない本は年や年月まで）"
+        )
     )
     list_price: int | None = Field(
         description=(

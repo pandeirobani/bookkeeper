@@ -45,6 +45,15 @@ class Book(Base):
     __tablename__ = "books"
     __table_args__ = (
         CheckConstraint("list_price >= 0", name="list_price_non_negative"),
+        # YYYY・YYYY-MM・YYYY-MM-DD のどれか（app/published_date.py でそろえる）。
+        # 月や日の範囲まではここでは確かめない
+        CheckConstraint(
+            "published_date IS NULL"
+            " OR published_date GLOB '[0-9][0-9][0-9][0-9]'"
+            " OR published_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'"
+            " OR published_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'",
+            name="published_date_format",
+        ),
         {"sqlite_autoincrement": True},
     )
 
@@ -53,7 +62,8 @@ class Book(Base):
     isbn: Mapped[str | None] = mapped_column(unique=True)
     title: Mapped[str]
     publisher: Mapped[str | None]
-    # API側の形式がまちまちなので文字列
+    # 年・年月・年月日のどれか（YYYY・YYYY-MM・YYYY-MM-DD）。日や月がわからない本も
+    # あるので日付型にはしない。この形なら文字列のまま並べても日付の順になる
     published_date: Mapped[str | None]
     # 定価（税込・円）。書籍費の集計には使わない
     list_price: Mapped[int | None]

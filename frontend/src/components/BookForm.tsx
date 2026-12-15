@@ -42,7 +42,7 @@ const FIELD_CONFIGS: (FieldConfig | "authors")[] = [
   {
     name: "published_date",
     label: "出版日",
-    hint: "例：2024-05-10。日や月がわからなければ 2024-05 や 2024 でもかまいません",
+    hint: "例：2024-05-10。日や月がわからなければ 2024-05 や 2024 でもかまいません。2024/5/10 のようにも入力できます",
   },
   { name: "list_price", label: "定価（税込・円）", inputMode: "numeric" },
   { name: "cover_image_url", label: "表紙画像のURL", type: "url" },

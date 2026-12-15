@@ -12,7 +12,6 @@ from app.models import Book
 MAX_LENGTHS = {
     "title": 200,
     "publisher": 100,
-    "published_date": 100,
 }
 
 FIELDS = list(MAX_LENGTHS)
@@ -94,7 +93,6 @@ def test_length_is_checked_after_stripping_whitespace(
     [
         ("title", "書名は200文字以内で入力してください"),
         ("publisher", "出版社は100文字以内で入力してください"),
-        ("published_date", "出版日は100文字以内で入力してください"),
     ],
 )
 def test_error_message_is_in_japanese(
