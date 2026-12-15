@@ -1,3 +1,8 @@
+/** 著者の名前の並びを、画面に出す1つの文字列「夏目漱石、森鷗外」にする。著者がいなければ空文字 */
+export function formatAuthors(authors: readonly string[]): string {
+  return authors.join("、");
+}
+
 /** 円の金額を「1,980円」の形にする */
 export function formatYen(amount: number): string {
   return `${amount.toLocaleString("ja-JP")}円`;

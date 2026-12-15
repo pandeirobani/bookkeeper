@@ -77,6 +77,31 @@ def test_migration_matches_models(engine: Engine):
     assert diff == []
 
 
+@pytest.mark.parametrize(
+    "table",
+    [
+        "books",
+        pytest.param(
+            "purchases",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="マイグレーション e07278ae3709 で表を作り直したときに抜けた",
+            ),
+        ),
+    ],
+)
+def test_migration_keeps_autoincrement(engine: Engine, table: str):
+    # Alembic の batch で表を作り直すと AUTOINCREMENT が抜け、消した行の ID が
+    # 再び使われる。モデルで sqlite_autoincrement を指定した表には、
+    # DB にも付いていること
+    assert Base.metadata.tables[table].kwargs.get("sqlite_autoincrement")
+    with engine.connect() as connection:
+        sql = connection.execute(
+            text("SELECT sql FROM sqlite_master WHERE name = :name"), {"name": table}
+        ).scalar_one()
+    assert "AUTOINCREMENT" in sql
+
+
 def test_migration_downgrade_drops_tables(db_url: str, alembic_config: Config):
     command.upgrade(alembic_config, "head")
     command.downgrade(alembic_config, "base")

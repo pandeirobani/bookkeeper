@@ -7,7 +7,8 @@ const isbnLookupResultSchema = z.object({
   isbn: z.string(),
   // 以下は取得できなかった項目が null になる
   title: z.string().nullable(),
-  author: z.string().nullable(),
+  /** 取得できなかったときは空の配列 */
+  authors: z.array(z.string()),
   publisher: z.string().nullable(),
   published_date: z.string().nullable(),
   list_price: z.number().int().nullable(),

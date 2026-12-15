@@ -4,7 +4,7 @@ import { type Tsundoku, fetchTsundoku } from "../api/tsundoku.ts";
 import ErrorMessage from "../components/ErrorMessage.tsx";
 import { useApiData } from "../hooks/useApiData.ts";
 import { daysBetween, formatDate, todayLocal } from "../utils/date.ts";
-import { formatYen } from "../utils/format.ts";
+import { formatAuthors, formatYen } from "../utils/format.ts";
 import styles from "./TsundokuPage.module.css";
 
 function TsundokuTable({ rows, today }: { rows: Tsundoku[]; today: string }) {
@@ -30,7 +30,7 @@ function TsundokuTable({ rows, today }: { rows: Tsundoku[]; today: string }) {
             <th scope="row" className={styles.title}>
               <Link to={`/books/${row.book.id}`}>{row.book.title}</Link>
             </th>
-            <td>{row.book.author}</td>
+            <td>{formatAuthors(row.book.authors)}</td>
             <td className={styles.nowrap}>{READING_STATUS_LABELS[row.status]}</td>
             <td className={styles.nowrap}>{formatDate(row.first_purchased_on)}</td>
             {/* 購入日が未来の日付で記録されていても、負の日数にはしない */}

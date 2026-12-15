@@ -7,7 +7,7 @@ const tsundokuSchema = z.object({
   book: z.object({
     id: z.number().int(),
     title: z.string(),
-    author: z.string().nullable(),
+    authors: z.array(z.string()),
   }),
   /** 積読に入るのは未読と読書中の本だけ */
   status: z.enum(["unread", "reading"]),

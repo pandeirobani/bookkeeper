@@ -19,7 +19,7 @@ def test_get_book_returns_created_book(client: TestClient):
         json={
             "isbn": ISBN13,
             "title": "テスト書籍",
-            "author": "著者A,著者B",
+            "authors": ["著者A", "著者B"],
             "publisher": "テスト出版",
             "published_date": "2024-05",
             "list_price": 1980,

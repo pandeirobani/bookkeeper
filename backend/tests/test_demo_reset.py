@@ -7,13 +7,16 @@ from sqlalchemy.orm import Session
 
 from app.demo_reset import is_demo, reset_to_sample_data
 from app.main import app
-from app.models import Book, Purchase, ReadingRecord
+from app.models import Author, Book, Purchase, ReadingRecord
 from app.sample_data import SAMPLE_BOOKS
+from app.services.authors import set_book_authors
 
 TODAY = date(2026, 12, 10)
 
 
-def _count(session: Session, model: type[Book | Purchase | ReadingRecord]) -> int:
+def _count(
+    session: Session, model: type[Author | Book | Purchase | ReadingRecord]
+) -> int:
     return session.scalar(select(func.count()).select_from(model)) or 0
 
 
@@ -36,6 +39,7 @@ def test_登録したデータを消してサンプルだけにする(session: S
     book = Book(title="応募先の人が登録した本")
     session.add(book)
     session.flush()
+    set_book_authors(session, book, ["応募先の人が入れた著者"])
     session.add(ReadingRecord(book_id=book.id, status="unread"))
     session.add(Purchase(book_id=book.id, purchased_on=TODAY, amount=1000))
     session.commit()
@@ -47,6 +51,9 @@ def test_登録したデータを消してサンプルだけにする(session: S
     assert "応募先の人が登録した本" not in titles
     assert _count(session, Book) == len(SAMPLE_BOOKS)
     assert _count(session, ReadingRecord) == len(SAMPLE_BOOKS)
+    # 著者もサンプルの本の著者だけになる
+    sample_authors = {name for sample in SAMPLE_BOOKS for name in sample.book.authors}
+    assert set(session.scalars(select(Author.name))) == sample_authors
     assert _count(session, Purchase) == sum(
         len(sample.purchases) for sample in SAMPLE_BOOKS
     )

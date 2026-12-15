@@ -12,13 +12,30 @@ ISBNからの自動取得、または手動入力で登録する。
 | id | INTEGER | PK, AUTOINCREMENT | |
 | isbn | TEXT | UNIQUE | ISBN-13で統一して保存。ISBNのない本はNULL。そろえ方は [isbn.md](isbn.md) |
 | title | TEXT | NOT NULL | 200文字まで |
-| author | TEXT | | 複数著者はカンマ区切り。100文字まで |
 | publisher | TEXT | | 100文字まで |
 | published_date | TEXT | | API側の形式がまちまちなので文字列。100文字まで |
 | list_price | INTEGER | CHECK (list_price >= 0) | 定価（税込・円）。参考情報。取得できない場合はNULL |
 | cover_image_url | TEXT | | http/httpsのURLのみ。2000文字まで |
 | disposed_on | DATE | | 手放した日（売った・譲った・捨てたなど）。手元にある本はNULL |
 | created_at | DATETIME | NOT NULL | |
+
+## authors（著者）
+| カラム | 型 | 制約 | 説明 |
+|---|---|---|---|
+| id | INTEGER | PK | |
+| name | TEXT | NOT NULL, UNIQUE | 著者の名前。100文字まで |
+
+## book_authors（本と著者の結び付き）
+| カラム | 型 | 制約 | 説明 |
+|---|---|---|---|
+| book_id | INTEGER | PK, FK → books.id, ON DELETE CASCADE | |
+| position | INTEGER | PK, CHECK (position >= 0) | 本の中での著者の並び順（0から） |
+| author_id | INTEGER | FK → authors.id, NOT NULL | |
+
+- 主キーは (book_id, position)。1冊の中で並び順が重ならない
+- UNIQUE (book_id, author_id)：同じ本に同じ著者を2回入れない
+- インデックス: author_id（著者から本を探すときに使う。UNIQUE (book_id, author_id) の索引は book_id が先頭なので、著者からは使えない）
+- 1冊の著者は20人まで
 
 ## purchases（購入記録）
 | カラム | 型 | 制約 | 説明 |
@@ -44,10 +61,19 @@ ISBNからの自動取得、または手動入力で登録する。
 | memo | TEXT | | 500文字まで |
 
 ## リレーション
+- books N : M authors（book_authors を通す）
 - books 1 : 1 reading_records
 - books 1 : 0..N purchases
 
 ## 設計判断のメモ
+- 著者は、はじめ books.author にカンマ区切りの文字列で入れていたが、表を分けた（第1正規形にした）
+  - 1つの列に複数の値を入れると、「この著者の本」を正確に探す・著者ごとに集計する、ができない（部分一致で探すと、ほかの人の名前の一部にも当たる）
+  - 名前にカンマを含む人（`Martin Luther King, Jr.` など）を、人の区切りと見分けられない
+  - 1冊に何人でも入るので、本と著者は多対多。結び付きの表 book_authors に並び順も持たせる
+- 同じ名前は同じ著者とみなす。同姓同名の別人は区別できない（openBD にも人を見分ける ID がない）
+- 役割（著者・訳者・イラストなど）は持たない。openBD ではほとんど空で取れないため（[openbd.md](openbd.md)）。持つ場合は book_authors の列にする
+- どの本にも結び付かなくなった著者（本を削除した、著者を書き換えたなど）は、同じ処理の中で消す
+- 一覧などで本ごとに著者を読みに行くと、本の数だけ SQL が走る（N+1）。読んだ本の分の著者を、まとめて1回で読む（SQLAlchemy の selectin）
 - 書誌情報と読書記録を分けたのは、APIから再取得しても自分の記録が消えないようにするため
 - 価格は円単位の整数で保存する（小数の丸め誤差を避けるため）
 - created_at はUTCで保存し、APIでは末尾に Z を付けたISO 8601形式（例: 2026-10-12T03:00:00Z）で返す

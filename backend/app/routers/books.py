@@ -16,6 +16,7 @@ from app.schemas import (
     BookListItemResponse,
     BookResponse,
 )
+from app.services.authors import delete_orphan_authors, set_book_authors
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -121,11 +122,12 @@ def create_book(payload: BookCreate, session: SessionDep) -> BookResponse:
     """書籍を登録する。読書記録も「未読」で同時に作成する"""
     _ensure_isbn_available(session, payload.isbn)
 
-    book = Book(**payload.model_dump())
+    book = Book(**payload.model_dump(exclude={"authors"}))
     # 重複したISBNのINSERTは、commit より前の flush で失敗する
     with _isbn_conflict_as_409(session, payload.isbn):
         session.add(book)
         session.flush()  # book.id を確定させる
+        set_book_authors(session, book, payload.authors)
         session.add(ReadingRecord(book_id=book.id, status="unread"))
         session.commit()
 
@@ -140,9 +142,12 @@ def update_book(
     book = get_book_or_404(session, book_id)
     _ensure_isbn_available(session, payload.isbn, exclude_book_id=book_id)
 
-    for field, value in payload.model_dump().items():
+    for field, value in payload.model_dump(exclude={"authors"}).items():
         setattr(book, field, value)
     with _isbn_conflict_as_409(session, payload.isbn):
+        set_book_authors(session, book, payload.authors)
+        # 外れた著者が、どの本にもなくなったら消す
+        delete_orphan_authors(session)
         session.commit()
 
     return BookResponse.model_validate(book)
@@ -162,7 +167,11 @@ def update_book_disposal(
 
 @router.delete("/{book_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_book(book_id: IdPath, session: SessionDep) -> None:
-    """書籍を削除する。読書記録と購入記録もDBのCASCADEで一緒に削除される"""
+    """書籍を削除する。読書記録と購入記録もDBのCASCADEで一緒に削除される。
+
+    その本にしかいなかった著者も消す
+    """
     book = get_book_or_404(session, book_id)
     session.delete(book)
+    delete_orphan_authors(session)
     session.commit()

@@ -5,7 +5,7 @@ import { toIntegerInput } from "../utils/input.ts";
 export const BOOK_FIELDS = [
   "title",
   "isbn",
-  "author",
+  "authors",
   "publisher",
   "published_date",
   "list_price",
@@ -14,13 +14,16 @@ export const BOOK_FIELDS = [
 
 export type BookField = (typeof BOOK_FIELDS)[number];
 
-/** 入力欄の値。すべて入力したままの文字列で持つ */
+/**
+ * 入力欄の値。すべて入力したままの文字列で持つ。
+ * 著者は1つの入力欄に、複数の著者をカンマで区切って入れる
+ */
 export type BookFormValues = Record<BookField, string>;
 
 export const EMPTY_BOOK_FORM_VALUES: BookFormValues = {
   title: "",
   isbn: "",
-  author: "",
+  authors: "",
   publisher: "",
   published_date: "",
   list_price: "",
@@ -32,7 +35,7 @@ export function toBookFormValues(book: Book): BookFormValues {
   return {
     title: book.title,
     isbn: book.isbn ?? "",
-    author: book.author ?? "",
+    authors: joinAuthorNames(book.authors),
     publisher: book.publisher ?? "",
     published_date: book.published_date ?? "",
     list_price: book.list_price === null ? "" : String(book.list_price),
@@ -53,7 +56,7 @@ export function applyIsbnLookupResult(
     // ISBN-13にそろえた値にする
     isbn: result.isbn,
     title: result.title ?? values.title,
-    author: result.author ?? values.author,
+    authors: result.authors.length === 0 ? values.authors : joinAuthorNames(result.authors),
     publisher: result.publisher ?? values.publisher,
     published_date: result.published_date ?? values.published_date,
     list_price: result.list_price === null ? values.list_price : String(result.list_price),
@@ -61,7 +64,27 @@ export function applyIsbnLookupResult(
   };
 }
 
+/** 著者の名前の並びを、入力欄に入れる「著者A, 著者B」の形にする */
+function joinAuthorNames(authors: readonly string[]): string {
+  return authors.join(", ");
+}
+
+/**
+ * 入力欄の著者を、カンマ（半角・全角）で区切って名前の並びにする。
+ * 区切りの前後の空白と、空の名前（「著者A,,著者B」の間など）は除く
+ */
+export function splitAuthorNames(value: string): string[] {
+  return value
+    .split(/[,，]/)
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+}
+
 /** 入力欄の値を、APIに送る値にする。文字列の項目の検証や空欄の扱いはサーバーに任せる */
 export function toBookInput(values: BookFormValues): BookInput {
-  return { ...values, list_price: toIntegerInput(values.list_price) };
+  return {
+    ...values,
+    authors: splitAuthorNames(values.authors),
+    list_price: toIntegerInput(values.list_price),
+  };
 }

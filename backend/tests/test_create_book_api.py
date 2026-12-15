@@ -41,7 +41,7 @@ def test_create_book_with_all_fields(client: TestClient):
         json={
             "isbn": ISBN13,
             "title": "テスト書籍",
-            "author": "著者A,著者B",
+            "authors": ["著者A", "著者B"],
             "publisher": "テスト出版",
             "published_date": "2024-05",
             "list_price": 1980,
@@ -56,7 +56,7 @@ def test_create_book_with_all_fields(client: TestClient):
     assert {k: v for k, v in body.items() if k not in ("id", "created_at")} == {
         "isbn": ISBN13,
         "title": "テスト書籍",
-        "author": "著者A,著者B",
+        "authors": ["著者A", "著者B"],
         "publisher": "テスト出版",
         "published_date": "2024-05",
         "list_price": 1980,
@@ -136,7 +136,7 @@ def test_blank_strings_are_saved_as_null(client: TestClient):
         json={
             "isbn": "",
             "title": "テスト書籍",
-            "author": "",
+            "authors": [],
             "publisher": "  ",
             "published_date": "",
             "cover_image_url": "",
@@ -145,8 +145,9 @@ def test_blank_strings_are_saved_as_null(client: TestClient):
 
     assert response.status_code == 201
     body = response.json()
-    for key in ("isbn", "author", "publisher", "published_date", "cover_image_url"):
+    for key in ("isbn", "publisher", "published_date", "cover_image_url"):
         assert body[key] is None
+    assert body["authors"] == []
 
 
 def test_title_is_stripped(client: TestClient):

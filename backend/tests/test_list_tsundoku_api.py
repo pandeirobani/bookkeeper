@@ -5,10 +5,12 @@ from fastapi.testclient import TestClient
 
 
 def create_book(
-    client: TestClient, title: str = "テスト書籍", author: str | None = None
+    client: TestClient, title: str = "テスト書籍", authors: list[str] | None = None
 ) -> int:
     """本を登録する。読書記録は「未読」で作られる"""
-    response = client.post("/api/books", json={"title": title, "author": author})
+    response = client.post(
+        "/api/books", json={"title": title, "authors": authors or []}
+    )
     assert response.status_code == 201
     return response.json()["id"]
 
@@ -57,12 +59,16 @@ def test_returns_empty_list_without_books(client: TestClient):
 
 
 def test_returns_unread_purchased_book(client: TestClient):
-    book_id = create_book(client, title="吾輩は猫である", author="夏目漱石")
+    book_id = create_book(client, title="吾輩は猫である", authors=["夏目漱石"])
     create_purchase(client, book_id, "2025-03-01", 1980)
 
     assert get_tsundoku(client) == [
         {
-            "book": {"id": book_id, "title": "吾輩は猫である", "author": "夏目漱石"},
+            "book": {
+                "id": book_id,
+                "title": "吾輩は猫である",
+                "authors": ["夏目漱石"],
+            },
             "status": "unread",
             "first_purchased_on": "2025-03-01",
             "first_purchase_amount": 1980,

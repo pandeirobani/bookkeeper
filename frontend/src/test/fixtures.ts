@@ -7,7 +7,7 @@ export function makeBook(overrides: Partial<Book> = {}): Book {
     id: 1,
     isbn: "9784003101018",
     title: "テスト書籍",
-    author: "著者A,著者B",
+    authors: ["著者A", "著者B"],
     publisher: "テスト出版",
     published_date: "2024-05",
     list_price: 1980,

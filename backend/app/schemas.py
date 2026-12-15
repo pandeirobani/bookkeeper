@@ -25,7 +25,9 @@ MAX_PRICE = 10_000_000
 
 # 書誌情報の文字数の上限
 MAX_TITLE_LENGTH = 200
-MAX_AUTHOR_LENGTH = 100
+# 著者1人の名前の文字数と、1冊の著者の人数の上限
+MAX_AUTHOR_NAME_LENGTH = 100
+MAX_AUTHORS = 20
 MAX_PUBLISHER_LENGTH = 100
 MAX_PUBLISHED_DATE_LENGTH = 100
 # ブラウザやサーバーが一般的に扱えるURLの長さに合わせた
@@ -53,6 +55,20 @@ def _check_max_length(value: str | None, max_length: int, label: str) -> str | N
     if value is not None and len(value) > max_length:
         raise ValueError(f"{label}は{max_length}文字以内で入力してください")
     return value
+
+
+def _validate_author_names(names: list[str]) -> list[str]:
+    """著者の名前の並びを検証し、前後の空白を取り除いて返す。並び順は保つ"""
+    if len(names) > MAX_AUTHORS:
+        raise ValueError(f"著者は{MAX_AUTHORS}人以内で入力してください")
+    stripped = [name.strip() for name in names]
+    if any(name == "" for name in stripped):
+        raise ValueError("著者の名前を入力してください")
+    for name in stripped:
+        _check_max_length(name, MAX_AUTHOR_NAME_LENGTH, "著者の名前")
+    if len(set(stripped)) != len(stripped):
+        raise ValueError("同じ著者が2回入っています")
+    return stripped
 
 
 def _assume_utc(value: datetime) -> datetime:
@@ -87,7 +103,8 @@ class BookCreate(BaseModel):
 
     isbn: str | None = None
     title: str
-    author: str | None = None
+    # 著者の名前を並び順どおりに。著者のいない本は空の配列
+    authors: list[str] = Field(default_factory=list)
     publisher: str | None = None
     published_date: str | None = None
     list_price: int | None = Field(default=None, ge=0, le=MAX_PRICE)
@@ -108,10 +125,16 @@ class BookCreate(BaseModel):
         _check_max_length(value, MAX_TITLE_LENGTH, "書名")
         return value
 
-    @field_validator("author")
+    @field_validator("authors", mode="before")
     @classmethod
-    def _validate_author(cls, value: str | None) -> str | None:
-        return _check_max_length(_blank_to_none(value), MAX_AUTHOR_LENGTH, "著者")
+    def _null_authors_to_empty(cls, value: object) -> object:
+        # 著者のない本は、空の配列でも null でも受け付ける
+        return [] if value is None else value
+
+    @field_validator("authors")
+    @classmethod
+    def _validate_authors(cls, value: list[str]) -> list[str]:
+        return _validate_author_names(value)
 
     @field_validator("publisher")
     @classmethod
@@ -155,7 +178,7 @@ class BookResponse(BaseModel):
     id: int
     isbn: str | None
     title: str
-    author: str | None
+    authors: list[str]
     publisher: str | None
     published_date: str | None
     list_price: int | None
@@ -181,7 +204,8 @@ class IsbnLookupResponse(BaseModel):
     # ISBN-13にそろえた値
     isbn: str
     title: str | None
-    author: str | None
+    # 取得できなかったときは空の配列
+    authors: list[str]
     publisher: str | None
     published_date: str | None
     list_price: int | None
@@ -299,7 +323,7 @@ class BookSummaryResponse(BaseModel):
 
     id: int = Field(description="本の ID")
     title: str = Field(description="書名")
-    author: str | None = Field(description="著者。複数の著者はカンマ区切り")
+    authors: list[str] = Field(description="著者の名前。並び順どおり。著者のない本は空")
 
 
 class ExpensePurchaseResponse(BaseModel):

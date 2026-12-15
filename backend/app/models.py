@@ -2,10 +2,41 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+
+class Author(Base):
+    """著者。同じ名前は同じ著者とみなす（同姓同名の別人は区別できない）"""
+
+    __tablename__ = "authors"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+
+
+class BookAuthor(Base):
+    """本と著者の結び付き（books N : M authors）。position は本の中での並び順"""
+
+    __tablename__ = "book_authors"
+    __table_args__ = (
+        # 同じ本に同じ著者を2回入れない
+        UniqueConstraint("book_id", "author_id"),
+        CheckConstraint("position >= 0", name="position_non_negative"),
+    )
+
+    # 本を削除すると結び付きも一緒に削除する。主キーは (book_id, position)
+    book_id: Mapped[int] = mapped_column(
+        ForeignKey("books.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(primary_key=True)
+    # 著者から本を探すときに使うのでインデックスを付ける。
+    # 本に結び付いている著者は削除できない（どの本にもない著者は、アプリが消す）
+    author_id: Mapped[int] = mapped_column(ForeignKey("authors.id"), index=True)
+    # 結び付きを読むときは、いつも著者の名前も使うので、JOIN で一緒に読む
+    author: Mapped[Author] = relationship(lazy="joined")
 
 
 class Book(Base):
@@ -21,8 +52,6 @@ class Book(Base):
     # ISBN-13で統一して保存。ISBNのない本はNULL
     isbn: Mapped[str | None] = mapped_column(unique=True)
     title: Mapped[str]
-    # 複数著者はカンマ区切り
-    author: Mapped[str | None]
     publisher: Mapped[str | None]
     # API側の形式がまちまちなので文字列
     published_date: Mapped[str | None]
@@ -34,6 +63,18 @@ class Book(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.current_timestamp()
     )
+    # 著者との結び付き（並び順どおり）。一覧で本ごとに読むと本の数だけ SQL が
+    # 走る（N+1）ので、selectin で「読んだ本の分をまとめて1回」で読む
+    author_links: Mapped[list[BookAuthor]] = relationship(
+        order_by=BookAuthor.position,
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+    @property
+    def authors(self) -> list[str]:
+        """著者の名前を並び順どおりに返す"""
+        return [link.author.name for link in self.author_links]
 
 
 class Purchase(Base):

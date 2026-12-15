@@ -18,6 +18,7 @@ import SuccessMessage from "../components/SuccessMessage.tsx";
 import { useApiData } from "../hooks/useApiData.ts";
 import { useFlashMessage } from "../hooks/useFlashMessage.ts";
 import { formatDate } from "../utils/date.ts";
+import { formatAuthors } from "../utils/format.ts";
 import { matchesBookQuery, matchesReadingStatuses, parseReadingStatuses } from "../utils/search.ts";
 import styles from "./BookListPage.module.css";
 
@@ -41,7 +42,7 @@ function BookTable({ books }: { books: BookListItem[] }) {
             <th scope="row" className={styles.title}>
               <Link to={`/books/${book.id}`}>{book.title}</Link>
             </th>
-            <td>{book.author}</td>
+            <td>{formatAuthors(book.authors)}</td>
             <td>{book.publisher}</td>
             <td>{book.published_date}</td>
             {/* 読書記録がない本（DBを直接変更した場合）は空欄にする */}

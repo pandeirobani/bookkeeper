@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import mcp_server
 from app.models import Book, Purchase, ReadingRecord
+from app.services.authors import set_book_authors
 
 
 @pytest.fixture
@@ -56,9 +57,10 @@ async def test_list_tsundoku_returns_book(
     session: Session,
 ) -> None:
     # 準備：積読の本を 1 冊、一時 DB に入れる
-    book = Book(title="積んでいる本", author="著者")
+    book = Book(title="積んでいる本")
     session.add(book)
     session.flush()  # DB に送って、book.id を決める（まだ確定はしていない）
+    set_book_authors(session, book, ["著者"])
     session.add(ReadingRecord(book_id=book.id, status="unread"))
     session.add(Purchase(book_id=book.id, purchased_on=date(2026, 1, 15), amount=1980))
     session.commit()  # 確定する。これでツールの窓口からも見えるようになる
@@ -71,7 +73,7 @@ async def test_list_tsundoku_returns_book(
     assert result.structured_content == {
         "result": [
             {
-                "book": {"id": book.id, "title": book.title, "author": book.author},
+                "book": {"id": book.id, "title": book.title, "authors": book.authors},
                 "status": "unread",
                 "first_purchased_on": "2026-01-15",
                 "first_purchase_amount": 1980,
@@ -97,14 +99,16 @@ async def test_search_books_filters_by_keyword(
     mcp_client: Client,
     session: Session,
 ) -> None:
-    book = Book(title="検索する本", author="著者")
+    book = Book(title="検索する本")
     session.add(book)
     session.flush()
+    set_book_authors(session, book, ["著者"])
     session.add(ReadingRecord(book_id=book.id, status="unread"))
 
-    book2 = Book(title="検索しない本", author="著者")
+    book2 = Book(title="検索しない本")
     session.add(book2)
     session.flush()
+    set_book_authors(session, book2, ["著者"])
     session.add(ReadingRecord(book_id=book2.id, status="unread"))
 
     session.commit()
@@ -118,7 +122,7 @@ async def test_search_books_filters_by_keyword(
             {
                 "id": book.id,
                 "title": book.title,
-                "author": book.author,
+                "authors": book.authors,
                 "reading_status": "unread",
                 "disposed_on": None,
             }
@@ -141,9 +145,10 @@ async def test_get_book_detail_return_book(
     mcp_client: Client,
     session: Session,
 ) -> None:
-    book = Book(title="取得する本", author="著者")
+    book = Book(title="取得する本")
     session.add(book)
     session.flush()
+    set_book_authors(session, book, ["著者"])
     session.add(ReadingRecord(book_id=book.id, status="unread"))
     session.add(Purchase(book_id=book.id, purchased_on=date(2026, 1, 15), amount=1980))
     session.commit()
@@ -153,7 +158,7 @@ async def test_get_book_detail_return_book(
     assert not result.is_error
     assert result.structured_content["id"] == book.id
     assert result.structured_content["title"] == book.title
-    assert result.structured_content["author"] == book.author
+    assert result.structured_content["authors"] == book.authors
     assert result.structured_content["reading"]["status"] == "unread"
     assert result.structured_content["purchase_total"] == 1980
 
@@ -178,9 +183,10 @@ async def test_get_book_detail_book_id_below_1(mcp_client: Client) -> None:
 
 def add_purchase(session: Session, purchased_on: date, amount: int) -> Book:
     """本を1冊登録し、購入記録を1件付ける"""
-    book = Book(title=f"{purchased_on}に買った本", author="著者")
+    book = Book(title=f"{purchased_on}に買った本")
     session.add(book)
     session.flush()
+    set_book_authors(session, book, ["著者"])
     session.add(Purchase(book_id=book.id, purchased_on=purchased_on, amount=amount))
     session.commit()
     return book
@@ -190,9 +196,10 @@ def add_purchase(session: Session, purchased_on: date, amount: int) -> Book:
 async def test_update_reading_status_reading_success(
     session: Session, mcp_client: Client
 ) -> None:
-    book = Book(title="更新する本", author="著者")
+    book = Book(title="更新する本")
     session.add(book)
     session.flush()
+    set_book_authors(session, book, ["著者"])
     session.add(ReadingRecord(book_id=book.id, status="unread"))
     session.commit()
 
@@ -210,9 +217,10 @@ async def test_update_reading_status_reading_success(
 async def test_update_reading_status_finished_success(
     session: Session, mcp_client: Client
 ) -> None:
-    book = Book(title="更新する本", author="著者")
+    book = Book(title="更新する本")
     session.add(book)
     session.flush()
+    set_book_authors(session, book, ["著者"])
     session.add(
         ReadingRecord(book_id=book.id, started_at=date(2026, 11, 1), status="reading")
     )
@@ -232,9 +240,10 @@ async def test_update_reading_status_finished_success(
 async def test_update_reading_status_invalid_reading_date(
     session: Session, mcp_client: Client
 ) -> None:
-    book = Book(title="更新する本", author="著者")
+    book = Book(title="更新する本")
     session.add(book)
     session.flush()
+    set_book_authors(session, book, ["著者"])
     session.add(
         ReadingRecord(book_id=book.id, started_at=date(2026, 11, 1), status="reading")
     )
