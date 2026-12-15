@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from app.published_date import normalize_published_date
 from app.schemas import is_http_url
 
 OPENBD_API_URL = "https://api.openbd.jp/v1/get"
@@ -30,8 +31,6 @@ _JAPANESE_CHARACTER_NAMES = (
     "CJK COMPATIBILITY IDEOGRAPH",
 )
 
-# 出版日（summary.pubdate）。YYYYMMDD・YYYYMM・YYYY
-_PUBDATE = re.compile(r"([0-9]{4})([0-9]{2})?([0-9]{2})?")
 
 # 価格（PriceAmount）の先頭の数字。「410 (税込)」のように後ろに文字が付くことがある
 _PRICE_AMOUNT = re.compile(r"\s*([0-9][0-9,]*)")
@@ -191,13 +190,17 @@ def _is_japanese_character(char: str) -> bool:
 
 
 def _parse_pubdate(value: str | None) -> str | None:
-    """YYYYMMDD → YYYY-MM-DD、YYYYMM → YYYY-MM。YYYY やそれ以外の形はそのまま返す"""
+    """YYYYMMDD → YYYY-MM-DD、YYYYMM → YYYY-MM、YYYY はそのまま。
+
+    保存する形（app/published_date.py）にそろえられない値は、取得できなかったものとして
+    None にする。入力欄は空になり、利用者が入力できる
+    """
     if value is None:
         return None
-    match = _PUBDATE.fullmatch(value)
-    if match is None:
-        return value
-    return "-".join(part for part in match.groups() if part is not None)
+    try:
+        return normalize_published_date(value)
+    except ValueError:
+        return None
 
 
 # --- 定価 ---

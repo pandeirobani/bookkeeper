@@ -146,7 +146,7 @@ GET https://api.openbd.jp/v1/get?isbn=9784873115658,9784798121963
 | 書名 | `summary.title` をそのまま使う |
 | 著者 | `DescriptiveDetail.Contributor` から組み立てる（下の「著者」） |
 | 出版社 | `summary.publisher` |
-| 出版日 | `summary.pubdate` を、`YYYYMMDD` → `YYYY-MM-DD`、`YYYYMM` → `YYYY-MM` にする。`YYYY` や、想定していない形（`1990.4` など）はそのまま |
+| 出版日 | `summary.pubdate` を、保存する形（`YYYY`・`YYYY-MM`・`YYYY-MM-DD`、[db-design.md](db-design.md)）にそろえる。`YYYYMMDD` → `YYYY-MM-DD`、`YYYYMM` → `YYYY-MM`、`YYYY` はそのまま。区切りのある形（`1990.4` → `1990-04`）もそろえる。そろえられない形やありえない日付は、取得できなかったもの（null）とする。はじめは想定していない形をそのまま入れていたが、出版日の形をそろえたときに変えた |
 | 定価 | `ProductSupply.SupplyDetail.Price` から求める（下の「定価」） |
 | 表紙 | `summary.cover` が http/https のURLのときだけ使う |
 

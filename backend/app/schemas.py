@@ -19,6 +19,7 @@ from pydantic import (
 )
 
 from app.isbn import normalize_isbn
+from app.published_date import normalize_published_date
 
 # 金額（円）の上限。SQLiteの整数の範囲を超えて500になるのを防ぐため、
 # 高価な古書なども記録できる程度に余裕を持たせて決めた
@@ -30,7 +31,6 @@ MAX_TITLE_LENGTH = 200
 MAX_AUTHOR_NAME_LENGTH = 100
 MAX_AUTHORS = 20
 MAX_PUBLISHER_LENGTH = 100
-MAX_PUBLISHED_DATE_LENGTH = 100
 # ブラウザやサーバーが一般的に扱えるURLの長さに合わせた
 MAX_COVER_IMAGE_URL_LENGTH = 2000
 
@@ -145,9 +145,15 @@ class BookCreate(BaseModel):
     @field_validator("published_date")
     @classmethod
     def _validate_published_date(cls, value: str | None) -> str | None:
-        return _check_max_length(
-            _blank_to_none(value), MAX_PUBLISHED_DATE_LENGTH, "出版日"
-        )
+        value = _blank_to_none(value)
+        if value is None:
+            return None
+        try:
+            return normalize_published_date(value)
+        except ValueError:
+            raise ValueError(
+                "出版日は 2024-05-10、2024-05、2024 のような形で入力してください"
+            ) from None
 
     @field_validator("cover_image_url")
     @classmethod
