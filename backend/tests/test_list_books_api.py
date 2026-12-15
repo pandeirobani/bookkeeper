@@ -4,9 +4,11 @@ from datetime import date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from app.models import Book
+from app.routers.books import select_book_list_items
 
 # テストで登録する本のISBN-13
 ISBN13 = "9784003101018"
@@ -112,24 +114,47 @@ def test_list_books_includes_book_without_reading_record(
 # --- 並び順 ---
 
 
-def test_list_books_orders_by_created_at_desc(client: TestClient, session: Session):
-    # id の順と登録日時の順をわざと逆にする
-    session.add_all(
-        [
-            Book(title="新しい本", created_at=datetime(2024, 1, 2)),
-            Book(title="古い本", created_at=datetime(2024, 1, 1)),
-        ]
-    )
-    session.commit()
+def test_list_books_orders_by_id_desc(client: TestClient):
+    for title in ("1冊目", "2冊目", "3冊目"):
+        client.post("/api/books", json={"title": title})
 
     titles = [book["title"] for book in client.get("/api/books").json()]
 
-    assert titles == ["新しい本", "古い本"]
+    assert titles == ["3冊目", "2冊目", "1冊目"]
+
+
+def test_list_books_keeps_order_after_deleting_newest_book(client: TestClient):
+    # 一番新しい本を消してから登録しても、その id を使い直さないので、
+    # 後から登録した本が先頭になる
+    first = client.post("/api/books", json={"title": "1冊目"}).json()["id"]
+    newest = client.post("/api/books", json={"title": "消す本"}).json()["id"]
+    client.delete(f"/api/books/{newest}")
+    client.post("/api/books", json={"title": "後から登録した本"})
+
+    books = client.get("/api/books").json()
+
+    assert [book["title"] for book in books] == ["後から登録した本", "1冊目"]
+    assert books[0]["id"] > newest > first
+
+
+def test_list_books_query_sorts_without_temp_table(client: TestClient, engine: Engine):
+    """主キーで並べるので、並べ替えのための一時的な表（TEMP B-TREE）を作らない"""
+    client.post("/api/books", json={"title": "本"})
+    query = str(
+        select_book_list_items().compile(engine, compile_kwargs={"literal_binds": True})
+    )
+
+    with engine.connect() as connection:
+        plan = connection.exec_driver_sql(f"EXPLAIN QUERY PLAN {query}").all()
+
+    details = [row[-1] for row in plan]
+    assert not any("TEMP B-TREE" in detail for detail in details), details
 
 
 def test_list_books_with_same_created_at_orders_by_id_desc(
     client: TestClient, session: Session
 ):
+    # created_at は秒単位なので、続けて登録すると同じ値になる
     same_time = datetime(2024, 1, 1)
     session.add_all(
         [
