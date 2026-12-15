@@ -72,9 +72,14 @@ class Book(Base):
     )
 
     @property
+    def author_list(self) -> list[Author]:
+        """著者を並び順どおりに返す"""
+        return [link.author for link in self.author_links]
+
+    @property
     def authors(self) -> list[str]:
         """著者の名前を並び順どおりに返す"""
-        return [link.author.name for link in self.author_links]
+        return [author.name for author in self.author_list]
 
 
 class Purchase(Base):

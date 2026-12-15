@@ -34,7 +34,7 @@ ISBNからの自動取得、または手動入力で登録する。
 
 - 主キーは (book_id, position)。1冊の中で並び順が重ならない
 - UNIQUE (book_id, author_id)：同じ本に同じ著者を2回入れない
-- インデックス: author_id（著者から本を探すときに使う。UNIQUE (book_id, author_id) の索引は book_id が先頭なので、著者からは使えない）
+- インデックス: author_id（著者から本を探すとき（著者の本の一覧、`GET /api/authors/{id}`）に使う。UNIQUE (book_id, author_id) の索引は book_id が先頭なので、著者からは使えない。使っていることは、SQLite の `EXPLAIN QUERY PLAN` でテストしている）
 - 1冊の著者は20人まで
 
 ## purchases（購入記録）

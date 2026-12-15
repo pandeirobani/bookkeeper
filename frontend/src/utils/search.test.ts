@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { makeAuthors } from "../test/fixtures.ts";
 import { matchesBookQuery, matchesReadingStatuses, parseReadingStatuses } from "./search.ts";
 
-const BOOK = { title: "ノルウェイの森", authors: ["村上春樹"] };
+const BOOK = { title: "ノルウェイの森", authors: makeAuthors("村上春樹") };
 
 describe("matchesBookQuery", () => {
   it.each(["ノルウェイ", "森", "ノルウェイの森"])("書名の一部 %j に一致する", (query) => {
@@ -29,12 +30,12 @@ describe("matchesBookQuery", () => {
   });
 
   it("著者が複数いれば、語ごとに別々の著者の名前に含まれていてもよい", () => {
-    const book = { title: "リーダブルコード", authors: ["Dustin Boswell", "角征典"] };
+    const book = { title: "リーダブルコード", authors: makeAuthors("Dustin Boswell", "角征典") };
     expect(matchesBookQuery(book, "boswell 角")).toBe(true);
   });
 
   it("2人の著者の名前をまたぐ語には一致しない", () => {
-    const book = { title: "リーダブルコード", authors: ["Dustin Boswell", "角征典"] };
+    const book = { title: "リーダブルコード", authors: makeAuthors("Dustin Boswell", "角征典") };
     expect(matchesBookQuery(book, "Boswell角")).toBe(false);
   });
 

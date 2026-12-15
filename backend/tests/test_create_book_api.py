@@ -53,10 +53,13 @@ def test_create_book_with_all_fields(client: TestClient):
     body = response.json()
     assert isinstance(body["id"], int)
     assert body["created_at"] is not None
-    assert {k: v for k, v in body.items() if k not in ("id", "created_at")} == {
+    # 著者は ID と名前の組で返す（ID は test_book_authors_api.py で確かめる）
+    assert [author["name"] for author in body["authors"]] == ["著者A", "著者B"]
+    assert {
+        k: v for k, v in body.items() if k not in ("id", "created_at", "authors")
+    } == {
         "isbn": ISBN13,
         "title": "テスト書籍",
-        "authors": ["著者A", "著者B"],
         "publisher": "テスト出版",
         "published_date": "2024-05",
         "list_price": 1980,

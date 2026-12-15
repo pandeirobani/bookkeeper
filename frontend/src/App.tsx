@@ -2,6 +2,7 @@ import { Route, Routes } from "react-router";
 import AuthProvider from "./auth/AuthProvider.tsx";
 import RequireLogin from "./auth/RequireLogin.tsx";
 import Layout from "./components/Layout.tsx";
+import AuthorPage from "./pages/AuthorPage.tsx";
 import BookCreatePage from "./pages/BookCreatePage.tsx";
 import BookDetailPage from "./pages/BookDetailPage.tsx";
 import BookEditPage from "./pages/BookEditPage.tsx";
@@ -24,6 +25,7 @@ function App() {
             <Route path="books/new" element={<BookCreatePage />} />
             <Route path="books/:bookId" element={<BookDetailPage />} />
             <Route path="books/:bookId/edit" element={<BookEditPage />} />
+            <Route path="authors/:authorId" element={<AuthorPage />} />
             <Route path="tsundoku" element={<TsundokuPage />} />
             <Route path="expenses" element={<ExpensesPage />} />
             <Route path="*" element={<NotFoundPage />} />

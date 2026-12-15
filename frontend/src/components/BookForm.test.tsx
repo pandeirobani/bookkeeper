@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BookInput } from "../api/books.ts";
 import { ApiError } from "../api/client.ts";
 import { type IsbnLookupResult, lookupIsbn } from "../api/isbnLookup.ts";
-import { makeBook } from "../test/fixtures.ts";
+import { makeAuthors, makeBook } from "../test/fixtures.ts";
 import BookForm from "./BookForm.tsx";
 import { type BookFormValues, toBookFormValues } from "./bookFormValues.ts";
 
@@ -274,7 +274,9 @@ describe("BookForm の著者", () => {
   });
 
   it("登録済みの著者を、1人1行で出す", () => {
-    renderForm({ initialValues: toBookFormValues(makeBook({ authors: ["著者A", "著者B"] })) });
+    renderForm({
+      initialValues: toBookFormValues(makeBook({ authors: makeAuthors("著者A", "著者B") })),
+    });
 
     expect(screen.getByLabelText("著者 1")).toHaveValue("著者A");
     expect(screen.getByLabelText("著者 2")).toHaveValue("著者B");
@@ -283,7 +285,7 @@ describe("BookForm の著者", () => {
   it("並べ替えた順に、空の行を除いて送る", async () => {
     const onSubmit = vi.fn<(input: BookInput) => Promise<void>>().mockResolvedValue(undefined);
     const user = renderForm({
-      initialValues: toBookFormValues(makeBook({ authors: ["著者A", "著者B"] })),
+      initialValues: toBookFormValues(makeBook({ authors: makeAuthors("著者A", "著者B") })),
       onSubmit,
     });
 
@@ -297,7 +299,9 @@ describe("BookForm の著者", () => {
   it("ISBN から著者を取得したら、入力済みの行を置き換える", async () => {
     vi.mocked(lookupIsbn).mockResolvedValue({ ...RESULT, authors: ["著者X", "著者Y"] });
     const user = renderForm({
-      initialValues: toBookFormValues(makeBook({ authors: ["著者A", "著者B", "著者C"] })),
+      initialValues: toBookFormValues(
+        makeBook({ authors: makeAuthors("著者A", "著者B", "著者C") }),
+      ),
     });
 
     await user.click(lookupButton());
@@ -317,7 +321,7 @@ describe("BookForm の著者", () => {
         ]),
       );
     const user = renderForm({
-      initialValues: toBookFormValues(makeBook({ authors: ["著者A", "著者A"] })),
+      initialValues: toBookFormValues(makeBook({ authors: makeAuthors("著者A", "著者A") })),
       onSubmit,
     });
 

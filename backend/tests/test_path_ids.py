@@ -1,4 +1,4 @@
-"""パスのID（book_id・purchase_id）の範囲のテスト
+"""パスのID（book_id・purchase_id・author_id）の範囲のテスト
 
 SQLiteの整数の範囲を超えるIDは、DBを検索する前に422にする
 """
@@ -27,6 +27,7 @@ ENDPOINTS = [
     ("DELETE", "/api/purchases/{id}", None),
     ("GET", "/api/books/{id}/reading-record", None),
     ("PUT", "/api/books/{id}/reading-record", {"status": "reading"}),
+    ("GET", "/api/authors/{id}", None),
 ]
 
 

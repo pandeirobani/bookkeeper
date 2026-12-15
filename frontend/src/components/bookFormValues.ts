@@ -60,7 +60,7 @@ export function toBookFormValues(book: Book): BookFormValues {
   return {
     title: book.title,
     isbn: book.isbn ?? "",
-    authors: toAuthorRows(book.authors),
+    authors: toAuthorRows(book.authors.map((author) => author.name)),
     publisher: book.publisher ?? "",
     published_date: book.published_date ?? "",
     list_price: book.list_price === null ? "" : String(book.list_price),

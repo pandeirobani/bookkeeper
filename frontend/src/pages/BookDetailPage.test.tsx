@@ -66,6 +66,24 @@ describe("BookDetailPage", () => {
     );
   });
 
+  it("著者の名前を、その著者の本の一覧へのリンクにする", async () => {
+    vi.mocked(fetchBook).mockResolvedValue(
+      makeBook({
+        authors: [
+          { id: 7, name: "著者A" },
+          { id: 3, name: "著者B" },
+        ],
+      }),
+    );
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: "著者A" })).toHaveAttribute(
+      "href",
+      "/authors/7",
+    );
+    expect(screen.getByRole("link", { name: "著者B" })).toHaveAttribute("href", "/authors/3");
+  });
+
   it("手放した本は、手放した日も表示する", async () => {
     vi.mocked(fetchBook).mockResolvedValue(makeBook({ disposed_on: "2026-10-10" }));
     renderPage();

@@ -16,6 +16,7 @@ from app.frontend import add_frontend_routes
 from app.origin import add_origin_verify_middleware, load_origin_secret
 from app.routers import (
     auth,
+    authors,
     books,
     expenses,
     isbn_lookup,
@@ -51,6 +52,7 @@ add_origin_verify_middleware(app)
 
 app.include_router(auth.router)
 app.include_router(books.router)
+app.include_router(authors.router)
 app.include_router(purchases.router)
 app.include_router(reading_records.router)
 app.include_router(isbn_lookup.router)

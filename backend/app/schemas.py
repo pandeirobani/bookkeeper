@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from pydantic import (
     AfterValidator,
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -170,6 +171,15 @@ class BookDisposalUpdate(BaseModel):
     disposed_on: date | None
 
 
+class AuthorResponse(BaseModel):
+    """著者。画面から「この著者の本」に移れるよう、名前に ID を添える"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+
+
 class BookResponse(BaseModel):
     """書籍のレスポンス"""
 
@@ -178,7 +188,12 @@ class BookResponse(BaseModel):
     id: int
     isbn: str | None
     title: str
-    authors: list[str]
+    # 送るとき（BookCreate）は名前の配列、返すときは ID と名前の組の配列。
+    # Book から作るときは著者の行（Book.author_list）を、
+    # 辞書から作るとき（一覧で読書状態を添えるとき）は "authors" を読む
+    authors: list[AuthorResponse] = Field(
+        validation_alias=AliasChoices("author_list", "authors")
+    )
     publisher: str | None
     published_date: str | None
     list_price: int | None
@@ -192,6 +207,15 @@ class BookListItemResponse(BookResponse):
 
     # APIから登録した本には読書記録が必ずあるので、NULLはDBを直接変更した場合だけ
     reading_status: Literal["unread", "reading", "finished"] | None
+
+
+class AuthorBooksResponse(BaseModel):
+    """著者1人と、その著者の本の一覧"""
+
+    id: int
+    name: str
+    # 新しく登録した順。本の一覧（GET /api/books）の1冊と同じ形
+    books: list[BookListItemResponse]
 
 
 class IsbnLookupResponse(BaseModel):
